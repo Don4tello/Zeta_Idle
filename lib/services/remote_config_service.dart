@@ -199,6 +199,12 @@ class RemoteConfigService {
   double get dungeonAtkMult   => _d('dungeon_atk_mult', 1.0);
   double get bossRushHpMult   => _d('boss_rush_hp_mult', 1.0);
   double get bossRushAtkMult  => _d('boss_rush_atk_mult', 1.0);
+  /// Anti-one-shot: a single Boss Rush hit can't remove more than this fraction
+  /// of the hero's max HP (so a full-HP hero always survives ≥1 blow and can
+  /// react/heal). Set 0 to disable the cap. Tier ATK scaling was bursting heroes
+  /// down on boss 1 at mid tiers — this caps the single hit; sustained DPS is
+  /// unchanged. Live-tunable; raise toward 1.0 to soften the cap, lower to harden it.
+  double get bossRushMaxHitPct => _d('boss_rush_max_hit_pct', 0.5);
   double get gauntletHpMult   => _d('gauntlet_hp_mult', 1.0);
   double get gauntletAtkMult  => _d('gauntlet_atk_mult', 1.0);
 

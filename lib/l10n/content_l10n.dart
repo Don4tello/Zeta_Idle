@@ -6,6 +6,8 @@ import 'content_fr.dart';
 import 'content_pl.dart';
 import 'content_pt.dart';
 import 'content_ko.dart';
+import 'content_ja.dart';
+import 'content_it.dart';
 
 /// Localization layer for **bulk game CONTENT** (campaign stages, class quests,
 /// system tutorials, daily-challenge templates, patch notes …).
@@ -38,6 +40,8 @@ class ContentL10n {
         'pl' => kContentPl,
         'pt' => kContentPt,
         'ko' => kContentKo,
+        'ja' => kContentJa,
+        'it' => kContentIt,
         _ => null, // English is the inline fallback — no map needed.
       };
 

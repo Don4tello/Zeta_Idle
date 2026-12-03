@@ -158,4 +158,56 @@ class AnalyticsService {
       _log('ad_watched', {'placement': placement});
   void adFailed(String placement, String reason) =>
       _log('ad_failed', {'placement': placement, 'reason': reason});
+
+  // ── Localization ────────────────────────────────────────────────────────────
+  /// Record the EFFECTIVE in-app language as GA4 user properties, so every
+  /// metric can be segmented by the language the player actually sees — not just
+  /// GA4's built-in device-language dimension (which the in-app picker overrides).
+  ///   app_language   = resolved language code (en/de/it/…)
+  ///   language_source = 'explicit' (picked in Settings) | 'system' (device
+  ///                     default, supported) | 'fallback' (device default not
+  ///                     supported → English). So "English default" = app_language
+  ///                     en with source system/fallback vs an explicit en pick.
+  void setAppLanguage(String code, String source) {
+    final fa = _fa;
+    if (fa == null) return;
+    fa.setUserProperty(name: 'app_language', value: code).catchError((_) {});
+    fa.setUserProperty(name: 'language_source', value: source).catchError((_) {});
+  }
+
+  // ── Social: Guilds ──────────────────────────────────────────────────────────
+  /// A guild interaction. [action] = join | create | leave | donate |
+  /// war_enlist | war_attack | boss_hit. [amount] is the gold/CP/damage where
+  /// relevant (null otherwise).
+  void guildAction(String action, {int? amount}) =>
+      _log('guild_action', {'action': action, 'amount': amount});
+
+  // ── PvP ─────────────────────────────────────────────────────────────────────
+  /// One PvP arena match result. [ratingDelta] is the rating change (±),
+  /// [league] the player's league bucket.
+  void pvpMatch({required bool win, int? ratingDelta, String? league}) => _log(
+      'pvp_match',
+      {'result': win ? 'win' : 'loss', 'rating_delta': ratingDelta, 'league': league});
+
+  // ── Pets ────────────────────────────────────────────────────────────────────
+  /// A pet interaction. [action] = recruit | evolve | equip.
+  void petAction(String action, String petId, {int? level}) =>
+      _log('pet_action', {'action': action, 'pet': petId, 'level': level});
+
+  // ── Alt modes (dungeon / boss rush / tower / gauntlet) ──────────────────────
+  /// Player entered an alt mode run. [mode] = dungeon | boss_rush | tower |
+  /// gauntlet; [tier] the difficulty tier where applicable.
+  void modeEntered(String mode, {int? tier}) =>
+      _log('mode_entered', {'mode': mode, 'tier': tier});
+
+  /// An alt mode run ended. [cleared] = full clear vs fled/died; [depth] the
+  /// floor/wave/boss reached; [rank] an end rank (A/S/…) where the mode has one.
+  void modeCompleted(String mode, {bool? cleared, int? depth, String? rank}) =>
+      _log('mode_completed',
+          {'mode': mode, 'cleared': cleared, 'depth': depth, 'rank': rank});
+
+  // ── Expeditions ─────────────────────────────────────────────────────────────
+  /// An expedition interaction. [action] = dispatch | collect.
+  void expedition(String action, {String? location}) =>
+      _log('expedition', {'action': action, 'location': location});
 }

@@ -112,6 +112,87 @@ service cloud.firestore {
       allow create: if signedIn() && request.resource.data.size() < 40;
     }
 
+    // ── Purchase / spend records ────────────────────────────────────────────
+    // Written by IapService on a fresh purchase so real spend is queryable
+    // per player (the cloud save only holds entitlements). Create-only, and the
+    // record MUST be tagged with the caller's own uid — so a client can log its
+    // own purchases but can't read others', tamper, or forge another user's
+    // spend. Doc id is the store order id (idempotent; re-deliveries are
+    // denied-but-harmless since the first create already captured it). Reads are
+    // console-only (the Firebase console bypasses these rules).
+    match /purchases/{orderId} {
+      allow read, update, delete: if false;
+      allow create: if signedIn()
+                    && request.resource.data.uid == request.auth.uid
+                    && request.resource.data.size() < 20;
+    }
+
+    // ── Player Referral Program (Spark-plan, no Cloud Functions) ────────────
+    // Split-ownership model: rules enforce WHO can write, not reward amounts
+    // (ZCoin payouts are credited client-side and capped in the app).
+    //
+    //   referral_codes/{code}                 — public code → ownerUid map
+    //   referral_codes/{code}/invitees/{uid}   — invitee membership + qualified
+    //   referral_redemptions/{inviteeUid}      — immutable one-per-UID lock
+    //   referral_devices/{deviceHash}          — immutable one-per-device lock
+    //
+    // The invitee owns their own qualification flag (flips false→true on Tier 0
+    // clear); the inviter can only READ it to pay out locally. Lock docs make
+    // redemption single-use per UID and per device; self-referral is blocked.
+    function isReferralCode(code) {
+      return code.matches('^ZETA-[A-HJ-NP-Z2-9]{6}$');
+    }
+
+    match /referral_codes/{code} {
+      // Anyone signed in can resolve a code to its owner (needed to redeem).
+      allow read: if signedIn();
+      // Only the owner may publish their own well-formed code; immutable after.
+      allow create: if signedIn()
+                    && isReferralCode(code)
+                    && request.resource.data.ownerUid == request.auth.uid
+                    && request.resource.data.keys().hasOnly(['ownerUid', 'createdAt'])
+                    && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+
+      match /invitees/{inviteeUid} {
+        // Inviter reads this subcollection to count qualified invitees.
+        allow read: if signedIn();
+        // Only the invitee creates their own row, and only as not-yet-qualified.
+        allow create: if signedIn()
+                      && inviteeUid == request.auth.uid
+                      && request.resource.data.inviteeUid == request.auth.uid
+                      && request.resource.data.qualified == false;
+        // Only the invitee may flip their own qualified false → true (never back).
+        allow update: if signedIn()
+                      && inviteeUid == request.auth.uid
+                      && request.resource.data.inviteeUid == request.auth.uid
+                      && resource.data.qualified == false
+                      && request.resource.data.qualified == true;
+        allow delete: if false;
+      }
+    }
+
+    // One redemption per invitee UID. Immutable. Blocks self-referral and
+    // verifies the referenced code really belongs to the named inviter.
+    match /referral_redemptions/{inviteeUid} {
+      allow read: if isOwner(inviteeUid);
+      allow create: if signedIn()
+                    && inviteeUid == request.auth.uid
+                    && request.resource.data.inviterUid != request.auth.uid
+                    && isReferralCode(request.resource.data.inviterCode)
+                    && exists(/databases/$(database)/documents/referral_codes/$(request.resource.data.inviterCode))
+                    && get(/databases/$(database)/documents/referral_codes/$(request.resource.data.inviterCode)).data.ownerUid == request.resource.data.inviterUid;
+      allow update, delete: if false;
+    }
+
+    // One redemption per device hash. Immutable.
+    match /referral_devices/{deviceHash} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+                    && request.resource.data.inviteeUid == request.auth.uid;
+      allow update, delete: if false;
+    }
+
     // ── Default deny ────────────────────────────────────────────────────────
     match /{document=**} {
       allow read, write: if false;

@@ -26,6 +26,7 @@ import '../widgets/battle_sprites.dart';
 import '../widgets/pixel_health_bar.dart';
 import '../widgets/snake_loader.dart';
 import '../l10n/app_localizations.dart';
+import '../services/analytics_service.dart';
 
 class GuildScreen extends StatefulWidget {
   const GuildScreen({super.key});
@@ -352,6 +353,7 @@ class _GuildScreenState extends State<GuildScreen> {
       game.guildId = guild.id;
       game.saveToLocal();
       _guild = guild;
+      AnalyticsService.instance.guildAction('create');
     } catch (_) {}
     if (mounted) setState(() => _loading = false);
   }
@@ -372,6 +374,7 @@ class _GuildScreenState extends State<GuildScreen> {
       game.guildId = guild.id;
       game.saveToLocal();
       _guild = guild;
+      AnalyticsService.instance.guildAction('join');
       // Generate weekly boss for dev guild
       if (guild.weeklyBoss == null) {
         guild.weeklyBoss = GuildBoss.generate(guild.memberCount, guild.level, heroDmgPerRound: game.heroDmgPerRound);
@@ -395,6 +398,7 @@ class _GuildScreenState extends State<GuildScreen> {
         game.guildId = guild.id;
         game.saveToLocal();
         _guild = await _guildService.fetchGuild(guild.id);
+        AnalyticsService.instance.guildAction('join');
       }
     } catch (_) {}
     if (mounted) setState(() => _loading = false);
@@ -802,6 +806,7 @@ class _GuildScreenState extends State<GuildScreen> {
     if (game.gold < amount || game.guildId == null) return;
     game.gold -= amount;
     game.saveToLocal();
+    AnalyticsService.instance.guildAction('donate', amount: amount);
     try {
       final user = _authService.currentUser;
       if (user == null) return;
@@ -820,6 +825,7 @@ class _GuildScreenState extends State<GuildScreen> {
       game.saveToLocal();
       _guild = null;
       _publicGuilds = _generateDevGuilds(game);
+      AnalyticsService.instance.guildAction('leave');
     } else {
       final user = _authService.currentUser;
       if (user == null) return;
@@ -829,6 +835,7 @@ class _GuildScreenState extends State<GuildScreen> {
         game.saveToLocal();
         _guild = null;
         _publicGuilds = await _guildService.listGuilds();
+        AnalyticsService.instance.guildAction('leave');
       } catch (_) {}
     }
     if (mounted) setState(() => _loading = false);

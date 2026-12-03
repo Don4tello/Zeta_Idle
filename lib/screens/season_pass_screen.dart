@@ -15,7 +15,11 @@ import 'premium_shop_screen.dart';
 // ─────────────────────────────────────────────────────────────────────────────
 
 class SeasonPassScreen extends StatefulWidget {
-  const SeasonPassScreen({super.key});
+  /// When true, renders without its own Scaffold/AppBar so it can live inside
+  /// the Hero Hub's tab body (same pattern as the other embedded hub tabs).
+  const SeasonPassScreen({super.key, this.embedded = false});
+
+  final bool embedded;
 
   @override
   State<SeasonPassScreen> createState() => _SeasonPassScreenState();
@@ -67,6 +71,44 @@ class _SeasonPassScreenState extends State<SeasonPassScreen> {
       builder: (context, _) {
         final tier = game.seasonPassTier;
         final tiers = SeasonPassTier.tiers;
+        final body = Column(
+          children: [
+            _header(game),
+            _trackLabels(),
+            const Divider(height: 1, color: AppTheme.cardBorder),
+            Expanded(
+              child: ListView.builder(
+                controller: _scroll,
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                itemCount: tiers.length,
+                itemBuilder: (context, i) {
+                  final t = tiers[i];
+                  return _TierRow(
+                    tier: t,
+                    unlocked: tier >= t.tier,
+                    isCurrent: t.tier == tier + 1,
+                    hasPremium: game.hasPremium,
+                    freeClaimed: game.seasonFreeClaimed.contains(t.tier),
+                    premiumClaimed: game.seasonPremiumClaimed.contains(t.tier),
+                    onClaimFree: () {
+                      if (game.claimSeasonFree(t.tier)) {
+                        _toast(AppLocalizations.of(context).spClaimed(t.freeReward));
+                      }
+                    },
+                    onClaimPremium: () {
+                      if (game.claimSeasonPremium(t.tier)) {
+                        _toast(AppLocalizations.of(context).spClaimed(t.premiumReward ?? ''));
+                      } else if (!game.hasPremium) {
+                        _openPremium();
+                      }
+                    },
+                  );
+                },
+              ),
+            ),
+          ],
+        );
+        if (widget.embedded) return body;
         return Scaffold(
           backgroundColor: AppTheme.darkBg,
           appBar: AppBar(
@@ -74,43 +116,7 @@ class _SeasonPassScreenState extends State<SeasonPassScreen> {
             title: Text(AppLocalizations.of(context).homeNavSeasonPass,
                 style: AppTheme.pixelHeading(fontSize: 14, letterSpacing: 2)),
           ),
-          body: Column(
-            children: [
-              _header(game),
-              _trackLabels(),
-              const Divider(height: 1, color: AppTheme.cardBorder),
-              Expanded(
-                child: ListView.builder(
-                  controller: _scroll,
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  itemCount: tiers.length,
-                  itemBuilder: (context, i) {
-                    final t = tiers[i];
-                    return _TierRow(
-                      tier: t,
-                      unlocked: tier >= t.tier,
-                      isCurrent: t.tier == tier + 1,
-                      hasPremium: game.hasPremium,
-                      freeClaimed: game.seasonFreeClaimed.contains(t.tier),
-                      premiumClaimed: game.seasonPremiumClaimed.contains(t.tier),
-                      onClaimFree: () {
-                        if (game.claimSeasonFree(t.tier)) {
-                          _toast(AppLocalizations.of(context).spClaimed(t.freeReward));
-                        }
-                      },
-                      onClaimPremium: () {
-                        if (game.claimSeasonPremium(t.tier)) {
-                          _toast(AppLocalizations.of(context).spClaimed(t.premiumReward ?? ''));
-                        } else if (!game.hasPremium) {
-                          _openPremium();
-                        }
-                      },
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
+          body: body,
         );
       },
     );

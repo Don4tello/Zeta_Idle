@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'remote_config_service.dart';
 
 /// Writes fight balance telemetry (the same JSON that `DebugLogger.balance`
@@ -29,6 +30,15 @@ class TelemetryService {
   /// Groups every fight from one app run together (set once at startup).
   static String? sessionId;
 
+  /// Stable per-install player id — the anonymous Firebase Auth uid (signed in
+  /// at launch, preserved across sessions, and linked through on Google
+  /// sign-in). This is what turns per-fight telemetry into per-PLAYER data, so
+  /// real progression and return can be measured from the `telemetry` pull.
+  /// Read defensively — never allowed to throw into gameplay.
+  static String? get _uid {
+    try { return FirebaseAuth.instance.currentUser?.uid; } catch (_) { return null; }
+  }
+
   /// Record one fight — the compact JSON line `DebugLogger.balance` emits.
   /// No-op unless enabled by the compile flag or Remote Config (both OFF by
   /// default). Fire-and-forget; never allowed to affect gameplay.
@@ -41,10 +51,12 @@ class TelemetryService {
       if (pct < 100 && _rng.nextDouble() * 100 >= pct) return;
     }
     try {
+      final uid = _uid;
       final data = <String, dynamic>{
         ...(jsonDecode(jsonLine) as Map<String, dynamic>),
         'ts': FieldValue.serverTimestamp(),
         if (sessionId != null) 'session': sessionId,
+        if (uid != null) 'uid': uid,
       };
       FirebaseFirestore.instance
           .collection('telemetry')
@@ -71,6 +83,7 @@ class TelemetryService {
     final on = _forceOn || RemoteConfigService.instance.telemetryEnabled;
     if (!on) return;
     try {
+      final uid = _uid;
       final data = <String, dynamic>{
         'kind': 'ad',
         'placement': placement,
@@ -78,6 +91,7 @@ class TelemetryService {
         if (reason != null) 'reason': reason,
         'ts': FieldValue.serverTimestamp(),
         if (sessionId != null) 'session': sessionId,
+        if (uid != null) 'uid': uid,
       };
       FirebaseFirestore.instance
           .collection('telemetry')

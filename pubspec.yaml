@@ -1,7 +1,7 @@
 name: zeta_idle
 description: A dark medieval idle RPG prototype.
 publish_to: 'none'
-version: 0.1.0+409
+version: 0.1.0+415
 environment:
   sdk: '>=3.0.0 <4.0.0'
   flutter: '>=3.0.0'
@@ -32,6 +32,16 @@ dependencies:
   flutter_local_notifications: ^22.2.0
   timezone: ^0.11.1
   firebase_remote_config: ">=6.0.0 <7.0.0"
+  firebase_ai: ^4.0.0
+  # ── Player Referral Program (Android-first) ────────────────────────────────
+  # play_install_referrer   — read the Play Store install referrer (ref=<CODE>)
+  # share_plus              — OS share sheet for the invite link
+  # package_info_plus       — dynamic Android packageName for the share link
+  # crypto                  — SHA-256 device-hash for anti-abuse lock documents
+  play_install_referrer: ^0.6.0
+  share_plus: ^10.1.4
+  package_info_plus: ^8.1.2
+  crypto: ^3.0.6
 dependency_overrides:
   path_provider_foundation: ">=2.3.2 <2.6.0"
   # Keep firebase_core in lockstep with the rest of the FlutterFire suite. The

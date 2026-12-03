@@ -28,6 +28,7 @@ import '../widgets/tier_selector.dart';
 import '../widgets/zcoin_icon.dart';
 import 'main_shell.dart' show TutorialTip;
 import '../l10n/app_localizations.dart';
+import '../services/analytics_service.dart';
 
 // The 5 boss source-stages for a given Boss Rush tier. Tier 1 stays shallow so
 // it's a genuine ~level-20 checkpoint (tops out at the stage-14 boss); each
@@ -199,6 +200,7 @@ class _BossRushScreenState extends State<BossRushScreen> {
       _log.clear();
     });
     _log.add('⚔ BOSS RUSH BEGINS — ${_stages.length} bosses await!');
+    AnalyticsService.instance.modeEntered('boss_rush', tier: _selectedTier);
     _spawnBoss();
 
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -383,8 +385,16 @@ class _BossRushScreenState extends State<BossRushScreen> {
           : boss.attack;
       var rawDmg = atkMax > 0 ? _rng.nextInt(atkMax) + 1 : 1;
       if (_bossEnraged) rawDmg = (rawDmg * 2.0).round().clamp(1, 1000000000000000);
-      final dmg = game.mitigateIncoming(rawDmg, _bossAttackType, _heroAc, tempAcPct: _tempAcBonus)
+      final mitigated = game.mitigateIncoming(rawDmg, _bossAttackType, _heroAc, tempAcPct: _tempAcBonus)
           .clamp(1, 1000000000000000);
+      // Anti-one-shot: cap a single hit at a fraction of the hero's max HP, so a
+      // full-HP hero always survives ≥1 blow and can react/heal (incl. enraged
+      // hits). Tier ATK scaling was deleting heroes on boss 1 at mid tiers — see
+      // telemetry. Caps the single hit only; sustained DPS across the fight is
+      // intact. 0 disables. Live-tunable via boss_rush_max_hit_pct.
+      final capPct = RemoteConfigService.instance.bossRushMaxHitPct;
+      final hitCap = capPct > 0 ? (_heroMaxHp * capPct).round().clamp(1, 1 << 50) : (1 << 62);
+      final dmg = mitigated.clamp(1, hitCap);
       final through = _st.absorb(dmg); // barrier soaks first (absorbShield)
       if (through < dmg) _log.add('🛡 Barrier absorbs ${dmg - through}.');
       _heroHp -= through;

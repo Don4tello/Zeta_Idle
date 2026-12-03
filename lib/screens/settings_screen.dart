@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../core/routing/app_router.dart';
 import '../models/equipment.dart';
 import '../services/game_state.dart';
+import 'referral_screen.dart';
 import '../widgets/battle_speed_menu.dart';
 import '../services/notification_service.dart';
 import '../services/locale_controller.dart';
@@ -162,6 +163,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       case 'pt': return 'Português';
       case 'pl': return 'Polski';
       case 'ko': return '한국어';
+      case 'ja': return '日本語';
+      case 'it': return 'Italiano';
       case 'en': return 'English';
       default:   return code.toUpperCase();
     }
@@ -223,6 +226,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     style: const TextStyle(color: Color(0xFF66aaff))),
               ),
             ),
+            if (game.referralsAvailable)
+              _SettingsTile(
+                title: 'Invite Friends',
+                subtitle: 'Earn 500 ZCoins per friend who clears Tier 0',
+                trailing: TextButton(
+                  onPressed: () => showReferralSheet(context),
+                  child: const Text('INVITE',
+                      style: TextStyle(color: Color(0xFF66aaff))),
+                ),
+              ),
             const SizedBox(height: 16),
 
             // Promo code section

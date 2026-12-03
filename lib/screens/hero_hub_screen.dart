@@ -29,8 +29,10 @@ import 'achievement_screen.dart';
 import 'bestiary_screen.dart';
 import 'armory_screen.dart';
 import 'quest_screen.dart';
+import 'season_pass_screen.dart';
 import 'pet_screen.dart';
 import 'elemental_mastery_screen.dart';
+// import 'oracle_screen.dart'; // Oracle hidden for now — see disabled button below.
 import '../l10n/app_localizations.dart';
 
 // ── Tab definitions (all tabs, with unlock stage requirement) ─────────────────
@@ -112,6 +114,10 @@ const _kAllTabs = <_TabDef>[
   // alongside the other reference databases (Bestiary/Codex). Unlocks at
   // stage 28 (same gate as the Inventory-hub Armory tab).
   _TabDef('ARMORY',       GameIconType.shield,     28),
+  // Monthly Season Pass ladder. Appended last (index 17) to keep the index-based
+  // _buildScreen mapping stable; lives in the PROGRESSION group. Unlocks at
+  // stage 5 (same gate the hub's Season Pass banner used).
+  _TabDef('SEASON',       GameIconType.crown,       5),
 ];
 
 Widget _buildScreen(int allTabIndex) => switch (allTabIndex) {
@@ -132,6 +138,7 @@ Widget _buildScreen(int allTabIndex) => switch (allTabIndex) {
   14 => const SubclassScreen(embedded: true),              // SPECIALIZE
   15 => const QuestScreen(),                               // QUESTS (moved from PLAY)
   16 => const ArmoryScreen(embedded: true),                // ARMORY (legendary/set catalogue)
+  17 => const SeasonPassScreen(embedded: true),            // SEASON (monthly pass ladder)
   _  => const SizedBox.shrink(),
 };
 
@@ -154,7 +161,7 @@ const _kGroups = <_HubGroup>[
   _HubGroup('CHARACTER', 'Your build & power', GameIconType.armor,
       Color(0xFFdaa520), ['SHEET', 'SCORES', 'ABILITIES', 'PASSIVES', 'SPECIALIZE']),
   _HubGroup('PROGRESSION', 'Endgame systems', GameIconType.mountain,
-      Color(0xFFaa88ff), ['PARAGON', 'UPGRADES', 'ASCEND', 'MASTERY']),
+      Color(0xFFaa88ff), ['PARAGON', 'UPGRADES', 'ASCEND', 'MASTERY', 'SEASON']),
   _HubGroup('COLLECTION', 'Allies & compendium', GameIconType.paw,
       Color(0xFF66cc88), ['PETS', 'MERCS', 'BESTIARY', 'CODEX', 'ARMORY']),
   _HubGroup('RECORDS', 'Goals & breakdowns', GameIconType.medal,
@@ -182,6 +189,7 @@ String _hubTabLabel(AppLocalizations l, String id) => switch (id) {
       'ACHIEVEMENTS' => l.hubAchievements,
       'BONUSES' => l.hubBonuses,
       'QUESTS' => l.modeQuests,
+      'SEASON' => l.homeNavSeasonPass,
       _ => id,
     };
 
@@ -403,6 +411,16 @@ class _HeroHubScreenState extends State<HeroHubScreen>
     ),
     // Armory moved into the COLLECTION group (with Bestiary/Codex) — the old
     // redundant header shortcut was dropped to declutter the Hero header.
+    // The Oracle — AI advisor (Firebase AI Logic / Gemini). Grounded in the
+    // player's live state; the best "what do I do next?" answer for new players.
+    // HIDDEN FOR NOW — entry point disabled; OracleScreen + ai_service kept intact.
+    // To restore, uncomment this button and the oracle_screen.dart import above.
+    // IconButton(
+    //   icon: const Icon(Icons.auto_awesome, size: 20, color: Color(0xFFbf9cff)),
+    //   tooltip: 'Ask the Oracle',
+    //   onPressed: () => Navigator.of(context).push(
+    //       MaterialPageRoute(builder: (_) => const OracleScreen())),
+    // ),
     IconButton(icon: const Icon(Icons.settings_outlined, size: 20), tooltip: AppLocalizations.of(context).hubSettings,
         onPressed: () => context.push(Routes.settings)),
     if (widget.onBackToSelect != null)

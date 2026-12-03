@@ -19,6 +19,84 @@ int get kLatestPatchBuild => kPatchNotes.first.build;
 
 const kPatchNotes = <PatchNote>[
   PatchNote(
+    build: 415,
+    title: 'Invite Friends & Earn ZCoins',
+    date: '2026-12-03',
+    changes: [
+      'New Referral Program! Share your personal invite code from Settings → '
+          'Invite Friends. Earn 500 ZCoins for each friend who joins and clears '
+          'the Tier 0 campaign — up to 5 friends (2,500 ZCoins total).',
+      'New players who enter a friend\'s code in their first 24 hours get a '
+          '150 ZCoin welcome bonus to kick-start their adventure.',
+    ],
+  ),
+  PatchNote(
+    build: 414,
+    title: 'Boss Rush & Auto-Run Fixes',
+    date: '2026-11-30',
+    changes: [
+      'Boss Rush: enemies can no longer one-shot you. A single hit is now '
+          'capped, so a full-health hero always survives at least one blow and '
+          'has a chance to react — tough fights stay tough, but the instant '
+          'deaths at higher tiers are gone.',
+      'Fixed Dungeon Auto-Run (and Endless auto-clear) staying locked after '
+          'unlocking a new difficulty Tier. Once you\'ve unlocked a Tier, they '
+          'stay unlocked for good.',
+    ],
+  ),
+  PatchNote(
+    build: 413,
+    title: 'Italiano & Translation Fixes',
+    date: '2026-11-29',
+    changes: [
+      'Italian (Italiano) is now a fully supported language — the entire '
+          'interface and all game content. Switch anytime in Settings → Language.',
+      'Fixed outdated campaign stage names in Spanish, Polish and Portuguese: '
+          'stages 16–100 now match the current campaign instead of showing older, '
+          'mismatched names.',
+      'Newly translated languages are machine-assisted — spot a rough phrase? '
+          'Let us know via Settings → Report a Bug / Feedback.',
+    ],
+  ),
+  PatchNote(
+    build: 412,
+    title: '日本語 · Japanese & Full Game Translation',
+    date: '2026-11-28',
+    changes: [
+      'Japanese (日本語) is now a fully supported language — the entire '
+          'interface and all game content. Switch anytime in Settings → Language.',
+      'Every language is now translated end to end: the whole campaign, quests, '
+          'enemies, bosses, abilities, items, dungeons and more — not just the '
+          'menus and early game. This covers German, Spanish, French, Polish, '
+          'Portuguese, Korean and Japanese.',
+      'Newly translated languages are machine-assisted — spot a rough phrase? '
+          'Let us know via Settings → Report a Bug / Feedback.',
+    ],
+  ),
+  PatchNote(
+    build: 411,
+    title: 'More Languages in the Early Game',
+    date: '2026-11-27',
+    changes: [
+      'The opening hours are now translated into Spanish, French, Polish and '
+          'Brazilian Portuguese — campaign stages 1–15 and their foes, character '
+          'creation traits, the coach tutorials, early quests and daily '
+          'challenges. (Korean was already fully localized.)',
+      'Fixed outdated Spanish, Polish and Portuguese stage names that no longer '
+          'matched the current campaign.',
+    ],
+  ),
+  PatchNote(
+    build: 410,
+    title: 'Smoother Rewarded Ads',
+    date: '2026-11-24',
+    changes: [
+      'Rewarded ads (the 2× speed boost, daily chest double-up and PvP stamina '
+          'refill) now load more reliably, so the reward offer is ready when '
+          'you tap it.',
+    ],
+  ),
+  PatchNote(
     build: 409,
     title: '한국어 · Korean Support',
     date: '2026-11-23',

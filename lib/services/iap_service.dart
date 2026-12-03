@@ -1,6 +1,8 @@
 ﻿import 'dart:async';
 import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart' show kIsWeb, kDebugMode, debugPrint;
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
 import 'analytics_service.dart';
 
@@ -97,6 +99,7 @@ class IapService {
   void _handlePurchases(List<PurchaseDetails> list) {
     for (final p in list) {
       if (p.status == PurchaseStatus.purchased) {
+        _logPurchase(p);               // real new money → queryable spend record
         _fulfillPurchase(p.productID); // fresh purchase → grant
       } else if (p.status == PurchaseStatus.restored) {
         // Consumables must NOT be re-granted on restore — they were already
@@ -117,6 +120,34 @@ class IapService {
         InAppPurchase.instance.completePurchase(p);
       }
     }
+  }
+
+  /// Write one durable, per-player spend record to the Firestore `purchases`
+  /// collection so "what did player X spend?" becomes a one-query answer (the
+  /// cloud save only stores entitlements, not orders/amounts; GA4 revenue isn't
+  /// easily sliced per-uid without BigQuery). Keyed by the store order id so a
+  /// re-delivered transaction can't double-count. Fire-and-forget and fully
+  /// guarded — purchase logging must NEVER affect the purchase flow.
+  void _logPurchase(PurchaseDetails p) {
+    try {
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      final pd  = _products[p.productID];
+      final data = <String, dynamic>{
+        if (uid != null) 'uid': uid,
+        'productId': p.productID,
+        if (p.purchaseID != null) 'orderId': p.purchaseID,
+        if (pd != null) 'price': pd.rawPrice,
+        if (pd != null) 'currency': pd.currencyCode,
+        if (pd != null) 'priceLabel': pd.price,
+        'consumable': _isConsumable(p.productID),
+        'platform': Platform.isAndroid ? 'android' : (Platform.isIOS ? 'ios' : 'other'),
+        'ts': FieldValue.serverTimestamp(),
+      };
+      final col = FirebaseFirestore.instance.collection('purchases');
+      final order = p.purchaseID;
+      final doc = (order != null && order.isNotEmpty) ? col.doc(order) : col.doc();
+      doc.set(data, SetOptions(merge: true)).then((_) {}, onError: (_) {});
+    } catch (_) {/* spend logging must never affect the purchase flow */}
   }
 
   void _fulfillPurchase(String productId) {

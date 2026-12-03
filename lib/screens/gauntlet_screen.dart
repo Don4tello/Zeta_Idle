@@ -28,6 +28,7 @@ import '../widgets/pet_battle_sprite.dart';
 import '../widgets/zcoin_icon.dart';
 import '../widgets/currency_icon.dart';
 import '../l10n/app_localizations.dart';
+import '../services/analytics_service.dart';
 
 const _kGauntletEnemies = 10;
 const _kMaxModifiers = 3;
@@ -264,6 +265,7 @@ class _GauntletScreenState extends State<GauntletScreen> {
       ..sort((a, b) => EnemyData.enemyForStage(a, prestigeLevel: 0).maxHealth
           .compareTo(EnemyData.enemyForStage(b, prestigeLevel: 0).maxHealth));
     _log.add('⚔ GAUNTLET STARTS — ${_kGauntletEnemies} enemies await!');
+    AnalyticsService.instance.modeEntered('gauntlet');
     _game = game; // set before first spawn so wave 1 gets the difficulty floor
     _spawnEnemy();
 

@@ -3,7 +3,10 @@ import 'dart:convert' show jsonEncode, jsonDecode;
 import 'dart:math';
 import '../demo_config.dart';
 import 'debug_logger.dart';
-import 'package:flutter/foundation.dart' show kDebugMode;
+import 'referral_service.dart';
+import 'referral_config.dart';
+import 'package:flutter/foundation.dart'
+    show kDebugMode, kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter/widgets.dart';
 import 'package:flutter/material.dart' show Icons;
@@ -141,6 +144,7 @@ class GameState extends ChangeNotifier {
     CloudSaveService? cloudSaveService,
     AuthService? authService,
     AudioService? audioService,
+    ReferralService? referralService,
     // Headless construction for unit tests — skips plugin init (IAP/Steam) and
     // the background timers so the pure game logic can be exercised off-device.
     // Production never sets this, so runtime behavior is unchanged.
@@ -149,6 +153,9 @@ class GameState extends ChangeNotifier {
         cloudSaveService = cloudSaveService ?? CloudSaveService(),
         authService = authService ?? AuthService(),
         audioService = audioService ?? AudioService(),
+        // Nullable in tests; constructed lazily (no Firebase access until a
+        // method is called) so headless runs stay plugin-free.
+        referralService = testMode ? null : (referralService ?? ReferralService()),
         hero = HeroModel(name: 'The Warden'),
         gold = 250,
         idleProgress = 0,
@@ -431,6 +438,92 @@ class GameState extends ChangeNotifier {
 
   // ── Promo codes (redeemed in Settings; codes/rewards live in Remote Config) ─
   final Set<String> redeemedPromoCodes = {};
+
+  // ── Player Referral Program ─────────────────────────────────────────────────
+  // Local idempotency guards for ZCoin payouts (the wallet is client-side on the
+  // Spark plan). Firestore remains the source of truth for WHO qualified; these
+  // only ensure we never double-credit a reward in this save.
+  bool welcomeBonusClaimed = false;            // invitee one-time 150-ZCoin bonus
+  final Set<String> claimedReferralInviteeUids = {}; // inviter: paid invitee uids
+
+  bool get _referralSupported =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  /// Whether the referral program is usable in this build (Android, non-test).
+  bool get referralsAvailable => _referralSupported && referralService != null;
+
+  /// First-launch + per-session referral bootstrap: publish this player's code,
+  /// consume the Play Install Referrer once, then reconcile rewards. Safe to call
+  /// on every slot load — each step is individually idempotent.
+  Future<void> initReferrals() async {
+    final svc = referralService;
+    if (svc == null || !_referralSupported) return;
+    try {
+      await svc.init();
+      await svc.applyInstallReferrerOnce();
+      await syncReferrals();
+    } catch (_) {}
+  }
+
+  /// Reconcile referral rewards against Firestore: credit the invitee welcome
+  /// bonus, push our own Tier 0 qualification, and pay out for any newly
+  /// qualified invitees (capped). Runs on startup and on Tier 0 victory.
+  Future<void> syncReferrals() async {
+    final svc = referralService;
+    if (svc == null || !_referralSupported) return;
+    try {
+      var changed = false;
+
+      // Invitee side: one-time welcome bonus. Guarded by BOTH the per-save flag
+      // (spec) and an account-wide flag (prevents re-grant across save slots).
+      if (svc.hasRedeemed && !welcomeBonusClaimed && !svc.hasClaimedWelcome) {
+        welcomeBonusClaimed = true;
+        await svc.markWelcomeClaimed();
+        zcoins += ReferralConfig.inviteeWelcomeBonus;
+        _setLastAction(
+            '🎁 Referral welcome bonus: +${ReferralConfig.inviteeWelcomeBonus} ZCoins');
+        changed = true;
+      }
+
+      // Invitee side: flag ourselves qualified if Tier 0 is cleared.
+      await svc.markQualifiedIfCleared(highestUnlockedTier >= 1);
+
+      // Inviter side: credit for qualified invitees not yet paid (cap enforced
+      // both here and in the service's account-wide paid set).
+      final credited = await svc.syncInviterRewards(_grantReferralReward);
+      if (credited > 0) changed = true;
+
+      if (changed) {
+        notifyListeners();
+        await saveToLocal();
+      }
+    } catch (_) {}
+  }
+
+  /// Credit one qualified invitee (inviter side). Per-save idempotent + capped.
+  void _grantReferralReward(String inviteeUid) {
+    if (claimedReferralInviteeUids.contains(inviteeUid)) return;
+    if (claimedReferralInviteeUids.length >= ReferralConfig.maxRewardedReferrals) {
+      return;
+    }
+    claimedReferralInviteeUids.add(inviteeUid);
+    zcoins += ReferralConfig.inviterRewardPerReferral;
+    _setLastAction(
+        '🤝 A friend joined! +${ReferralConfig.inviterRewardPerReferral} ZCoins');
+  }
+
+  /// Manual code entry from the referral UI. Returns the service result;
+  /// credits the welcome bonus on success.
+  Future<ReferralRedeemResult> redeemReferralCode(String code) async {
+    final svc = referralService;
+    if (svc == null || !_referralSupported) {
+      return const ReferralRedeemResult(
+          false, 'unsupported', 'Referrals are only available on Android.');
+    }
+    final res = await svc.redeem(code, manual: true);
+    if (res.ok) await syncReferrals();
+    return res;
+  }
 
   /// Redeem a promo code against the Remote Config `promo_codes` map. Validates
   /// the code, checks it isn't expired or already used, grants the rewards, and
@@ -1074,7 +1167,13 @@ class GameState extends ChangeNotifier {
   // not a paid perk: available once you've beaten campaign stage 5. Campaign auto
   // is always on; Speed Boost / Premium sell the speed multiplier, not auto. (Name
   // kept for churn reasons — it now gates alt modes only, never campaign.)
-  bool get canAutoCampaign => campaignStageIndex >= 5;
+  //
+  // Unlocking a difficulty Tier restarts the campaign at stage 1, so the live
+  // `campaignStageIndex` can't be the only gate — that re-locked auto-run every
+  // tier-up until you re-climbed to stage 5. Once any Tier is unlocked you've
+  // cleared the whole stage-100 campaign, so auto stays unlocked permanently
+  // (and it survives switching back down to a lower tier).
+  bool get canAutoCampaign => campaignStageIndex >= 5 || highestUnlockedTier > 0;
 
   /// A brand-new player still in the opening stretch of their first campaign
   /// (tier 0, first quarter of the stage list). Targets first-session retention
@@ -1643,6 +1742,7 @@ class GameState extends ChangeNotifier {
     if (zcoins < pet.zcoinCost) return false;
     zcoins -= pet.zcoinCost;
     ownedPetIds.add(petId);
+    AnalyticsService.instance.petAction('recruit', petId);
     _setLastAction('${pet.emoji} ${pet.name} joined your party!');
     notifyListeners();
     saveToLocal();
@@ -1665,6 +1765,7 @@ class GameState extends ChangeNotifier {
 
   void equipPet(String? petId) {
     equippedPetId = petId;
+    if (petId != null) AnalyticsService.instance.petAction('equip', petId);
     notifyListeners();
     saveToLocal();
   }
@@ -2755,6 +2856,8 @@ class GameState extends ChangeNotifier {
       gemShards += baseGems;
     }
     pvpRating = (pvpRating + (won ? 25 : -15)).clamp(100, 9999);
+    AnalyticsService.instance
+        .pvpMatch(win: won, ratingDelta: won ? 25 : -15, league: 'L$pvpLeagueTier');
     // Season league promotion — first time you reach a higher league, pay a
     // one-time ZCoin bonus (scales with the league) so the ladder is a chase.
     if (pvpRating > pvpHighestRating) {
@@ -3015,6 +3118,7 @@ class GameState extends ChangeNotifier {
       duration:     duration,
       startEpochMs: DateTime.now().millisecondsSinceEpoch,
     ));
+    AnalyticsService.instance.expedition('dispatch', location: location.name);
     notifyListeners();
     saveToLocal();
     return true;
@@ -3032,6 +3136,7 @@ class GameState extends ChangeNotifier {
     final discovery = _rollDiscovery(e);
     // Long expeditions have a chance to find a rune
     if (e.duration == ExpeditionDuration.long) rollRuneDrop();
+    AnalyticsService.instance.expedition('collect', location: e.location.name);
     trackExpeditionComplete();
     _activeExpeditions.removeWhere((x) => x.mercId == mercId);
     notifyListeners();
@@ -3258,6 +3363,8 @@ class GameState extends ChangeNotifier {
 
   void recordTowerBossDefeated(int stage, int tier) {
     _towerBossesDefeatedToday.add('${stage}_$tier');
+    AnalyticsService.instance
+        .modeCompleted('tower', cleared: true, depth: stage + 1);
     final shardGrant = 2 + stage + tier * 3;
     towerShards += shardGrant;
     lastTowerShardDrop = shardGrant;
@@ -3692,6 +3799,7 @@ class GameState extends ChangeNotifier {
     if (zcoins < cost) return false;
     zcoins -= cost;
     petEvolutionLevels[petId] = level + 1;
+    AnalyticsService.instance.petAction('evolve', petId, level: level + 1);
     notifyListeners();
     saveToLocal();
     return true;
@@ -4045,6 +4153,7 @@ class GameState extends ChangeNotifier {
   void recordBossRushComplete({int tier = 1}) {
     _bossRushClears++;
     if (tier > bossRushHighestTier) bossRushHighestTier = tier;
+    AnalyticsService.instance.modeCompleted('boss_rush', cleared: true, depth: tier);
     _trackBountyProgress(BountyType.winBossRush, 1);
     rollRuneDrop(guaranteed: true);
     checkAllyMilestones();
@@ -4347,6 +4456,7 @@ class GameState extends ChangeNotifier {
   void addGuildBossDamage(int dmg) {
     _rolloverGuildBossIfNeeded();
     guildBossDamage += dmg;
+    AnalyticsService.instance.guildAction('boss_hit', amount: dmg);
     notifyListeners();
     saveToLocal();
   }
@@ -4427,6 +4537,7 @@ class GameState extends ChangeNotifier {
     );
     warAttacksUsed = 0;
     warRewardsClaimed = false;
+    AnalyticsService.instance.guildAction('war_enlist');
     notifyListeners();
     saveToLocal();
     return true;
@@ -4484,6 +4595,7 @@ class GameState extends ChangeNotifier {
       warAttacksUsed++;
       final uid = authService.currentUser?.uid ?? 'me';
       w.contribute(w.guildAId, uid, _fightDamage);
+      AnalyticsService.instance.guildAction('war_attack', amount: _fightDamage);
     }
     audioService.playClaim();
     notifyListeners();
@@ -4617,6 +4729,8 @@ class GameState extends ChangeNotifier {
   }
 
   void recordGauntletResult(GauntletResult result, {int tier = 1}) {
+    AnalyticsService.instance
+        .modeCompleted('gauntlet', cleared: result.cleared, depth: result.kills);
     if (result.score > gauntletHighScore) gauntletHighScore = result.score;
     if (result.cleared && tier >= gauntletHighestTier) gauntletHighestTier = tier;
     if (result.essenceEarned > 0) essence += result.essenceEarned;
@@ -7842,6 +7956,7 @@ class GameState extends ChangeNotifier {
     activeDungeonAffix = null;
     activeDungeon = DungeonRun(heroMaxHp: hero.maxHealth, heroHp: hero.maxHealth, tier: tier, prestigeLevel: activeTier);
     activeDungeon!.generateRoomChoices(_rng);
+    AnalyticsService.instance.modeEntered('dungeon', tier: tier);
     notifyListeners();
     _setLastAction('Entered the dungeon — Tier $tier, Floor 1.');
   }
@@ -8145,6 +8260,8 @@ class GameState extends ChangeNotifier {
     if (!run.tierCredited) {
       run.tierCredited = true;
       _grantDungeonClearBonus(run);
+      AnalyticsService.instance
+          .modeCompleted('dungeon', cleared: true, depth: run.floor);
     }
     if (run.pushMode) {
       // Descend — offer a relic like any boss and keep the run alive.
@@ -8288,6 +8405,8 @@ class GameState extends ChangeNotifier {
     final run = activeDungeon;
     if (run == null) return;
     run.isAbandoned = true;
+    AnalyticsService.instance
+        .modeCompleted('dungeon', cleared: false, depth: run.floor);
     _finishDungeon(run);
     notifyListeners();
   }
@@ -8456,6 +8575,9 @@ class GameState extends ChangeNotifier {
     startPlaytimeTracking(); // begin the play-session clock (loadSlot never did)
     checkLoginStreak();
     ItemLootTable.lootClass = hero.heroClass; // class-appropriate loot base types
+    // Referral bootstrap + startup reconcile (also catches a Tier 0 clear that
+    // happened in a session where the qualification push failed). Fire-and-forget.
+    unawaited(initReferrals());
     notifyListeners();
   }
 
@@ -8706,6 +8828,9 @@ class GameState extends ChangeNotifier {
   final CloudSaveService cloudSaveService;
   final AuthService authService;
   final AudioService audioService;
+  /// Null in headless/test builds. Owns all referral Firestore + anti-abuse
+  /// logic; GameState only credits the local ZCoin wallet via it.
+  final ReferralService? referralService;
   final SteamService steamService = SteamService();
   late final IapService _iapService;
   IapService get iapService => _iapService;
@@ -10812,6 +10937,9 @@ class GameState extends ChangeNotifier {
         highestUnlockedTier += 1;
         activeTier = highestUnlockedTier;
         lastTierUnlocked = highestUnlockedTier;
+        // Referral milestone: clearing Tier 0 qualifies this player (if they were
+        // referred) and lets their inviter be rewarded. Fire-and-forget.
+        if (highestUnlockedTier == 1) unawaited(syncReferrals());
         // Head-start / instant-recall prestige nodes apply to the new tier.
         campaignStageIndex = prestigeHeadStart;
         _campaignStageByTier[activeTier] = campaignStageIndex;
@@ -11067,6 +11195,8 @@ class GameState extends ChangeNotifier {
       'inventory': inventory.toJson(),
       'zcoins': zcoins,
       'redeemedPromoCodes': redeemedPromoCodes.toList(),
+      'welcomeBonusClaimed': welcomeBonusClaimed,
+      'claimedReferralInviteeUids': claimedReferralInviteeUids.toList(),
       'speedTier': speedTier,
       'energy': energy,
       'energyRefillEpochMs': _energyRefillEpochMs,
@@ -11455,6 +11585,11 @@ class GameState extends ChangeNotifier {
     redeemedPromoCodes
       ..clear()
       ..addAll(((json['redeemedPromoCodes'] as List?) ?? const []).cast<String>());
+    welcomeBonusClaimed = (json['welcomeBonusClaimed'] as bool?) ?? false;
+    claimedReferralInviteeUids
+      ..clear()
+      ..addAll(((json['claimedReferralInviteeUids'] as List?) ?? const [])
+          .cast<String>());
     speedTier            = (json['speedTier']           as int?) ?? 1;
     energy               = (json['energy']              as int?) ?? kBaseEnergy;
     _energyRefillEpochMs = (json['energyRefillEpochMs'] as int?) ?? 0;

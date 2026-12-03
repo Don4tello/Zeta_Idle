@@ -12,6 +12,7 @@ class AdService {
 
   RewardedAd? _rewardedAd;
   bool _isLoaded = false;
+  bool _isLoading = false;
 
   // ── Ad Unit IDs ────────────────────────────────────────────────────────────
   // Google's test IDs — always fill during development / internal testing.
@@ -73,6 +74,11 @@ class AdService {
 
   void loadRewardedAd() {
     if (!isSupported) return;
+    // Don't fire a fresh load() if we already have an ad cached or a load is
+    // in flight — redundant requests burn fill and drag down Show Rate, which
+    // lowers AdMob's auction value for our inventory over time.
+    if (_isLoaded || _isLoading) return;
+    _isLoading = true;
     RewardedAd.load(
       adUnitId: _adUnitId,
       request: const AdRequest(),
@@ -80,10 +86,12 @@ class AdService {
         onAdLoaded: (ad) {
           _rewardedAd = ad;
           _isLoaded = true;
+          _isLoading = false;
         },
         onAdFailedToLoad: (error) {
           _rewardedAd = null;
           _isLoaded = false;
+          _isLoading = false;
           // Retry after a short delay
           Future.delayed(const Duration(seconds: 30), loadRewardedAd);
         },
