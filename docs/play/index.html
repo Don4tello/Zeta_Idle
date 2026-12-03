@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base href="/play/">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="viewport"
+        content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="description"
+        content="Zeta Idle — a dark-medieval idle RPG. Forge your hero, clear the cursed campaign, and climb the difficulty tiers. Play in your browser, sync with Android.">
+  <meta name="theme-color" content="#1B1A17">
+
+  <!-- Google Identity Services — this project's Web OAuth client (same one the
+       Android app uses as serverClientId). Add your web domains to this client's
+       "Authorized JavaScript origins" in Google Cloud Console. -->
+  <meta name="google-signin-client_id"
+        content="876548377875-9j3d3qhnade2rnf3i2djfd2m8odjgi72.apps.googleusercontent.com">
+
+  <!-- iOS / PWA -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="Zeta Idle">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>Zeta Idle — Dark Medieval Idle RPG</title>
+  <link rel="manifest" href="manifest.json">
+
+  <style>
+    html, body { height: 100%; margin: 0; padding: 0; background: #1B1A17; }
+    /* Dark-medieval loading screen, shown until Flutter paints its first frame. */
+    #loading {
+      position: fixed; inset: 0; z-index: 9999;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      background:
+        radial-gradient(ellipse at 50% 35%, #2A2623 0%, #1B1A17 70%);
+      font-family: 'Georgia', 'Times New Roman', serif;
+      transition: opacity 0.6s ease;
+    }
+    #loading.hidden { opacity: 0; pointer-events: none; }
+    #loading .title {
+      color: #C9A35A; letter-spacing: 6px; font-size: 28px;
+      text-transform: uppercase; margin-bottom: 28px;
+      text-shadow: 0 0 18px rgba(201, 163, 90, 0.35);
+    }
+    #loading .ring {
+      width: 54px; height: 54px; border-radius: 50%;
+      border: 4px solid #4A3C2E; border-top-color: #C9A35A;
+      animation: spin 1s linear infinite;
+    }
+    #loading .sub {
+      color: #B7AE9F; font-size: 13px; letter-spacing: 2px;
+      margin-top: 22px; font-style: italic;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+  <div id="loading">
+    <div class="title">Zeta Idle</div>
+    <div class="ring"></div>
+    <div class="sub">Lighting the torches…</div>
+  </div>
+
+  <script>
+    // Fade out the dark-medieval loader once Flutter renders its first frame.
+    window.addEventListener('flutter-first-frame', function () {
+      var el = document.getElementById('loading');
+      if (el) {
+        el.classList.add('hidden');
+        setTimeout(function () { el.remove(); }, 700);
+      }
+    });
+  </script>
+  <!-- Google H5 Games Ads (AdSense Ad Placement API) — powers web rewarded ads
+       via WebAdService. Replace ca-pub-XXXXXXXXXXXXXXXX with your approved
+       AdSense client id. Until then, adBreak() reports 'notReady'/'error' and
+       WebAdService fails closed (no reward granted), so the game is unaffected. -->
+  <script async
+          src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-XXXXXXXXXXXXXXXX"
+          crossorigin="anonymous"></script>
+  <script>
+    window.adsbygoogle = window.adsbygoogle || [];
+    window.adBreak = window.adConfig = function (o) { window.adsbygoogle.push(o); };
+    // Preload rewarded placements so they're ready when the player opts in.
+    adConfig({ preloadAdBreaks: 'on', sound: 'on', onReady: function () {} });
+  </script>
+
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

@@ -5,6 +5,8 @@ import '../demo_config.dart';
 import 'debug_logger.dart';
 import 'referral_service.dart';
 import 'referral_config.dart';
+import 'cloud_save_repository.dart';
+import 'store_billing_service.dart';
 import 'package:flutter/foundation.dart'
     show kDebugMode, kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/services.dart' show HapticFeedback;
@@ -145,6 +147,7 @@ class GameState extends ChangeNotifier {
     AuthService? authService,
     AudioService? audioService,
     ReferralService? referralService,
+    CloudSaveRepository? cloudSaveRepo,
     // Headless construction for unit tests — skips plugin init (IAP/Steam) and
     // the background timers so the pure game logic can be exercised off-device.
     // Production never sets this, so runtime behavior is unchanged.
@@ -156,6 +159,8 @@ class GameState extends ChangeNotifier {
         // Nullable in tests; constructed lazily (no Firebase access until a
         // method is called) so headless runs stay plugin-free.
         referralService = testMode ? null : (referralService ?? ReferralService()),
+        cloudSaveRepo =
+            testMode ? null : (cloudSaveRepo ?? CloudSaveRepository()),
         hero = HeroModel(name: 'The Warden'),
         gold = 250,
         idleProgress = 0,
@@ -189,6 +194,7 @@ class GameState extends ChangeNotifier {
       onPetPurchased: (productId) => unlockPremiumPet(productId),
       onLifetimePurchased: unlockLifetimePremium,
     );
+    storeBilling = StoreBillingService(iap: _iapService);
     if (testMode) return; // headless: no plugin init, no background timers
     _iapService.init();
     steamService.init();
@@ -523,6 +529,182 @@ class GameState extends ChangeNotifier {
     final res = await svc.redeem(code, manual: true);
     if (res.ok) await syncReferrals();
     return res;
+  }
+
+  // ── Cross-play cloud save (users/{uid}/save_data/main) ──────────────────────
+  int saveRevision = 0;                   // monotonic; mirrors the cloud doc
+  final Set<String> unlockedBundles = {}; // entitlement flags (webhook-written)
+  DateTime? lastCrossPlaySyncAt;          // shown in the Settings cross-play card
+  int lastPendingZCoinsClaimed = 0;       // last claim amount (celebratory toast)
+  StreamSubscription<CloudSave?>? _cloudWatchSub;
+
+  /// True when an ad-free/supporter bundle has been unlocked (web Stripe).
+  bool get hasAdFreeBundle =>
+      unlockedBundles.contains('adFree') || unlockedBundles.contains('supporter');
+
+  Map<String, dynamic> _progressionSummary() => {
+        'level': hero.level,
+        'highestUnlockedTier': highestUnlockedTier,
+        'campaignStageIndex': campaignStageIndex,
+        'zcoins': zcoins,
+      };
+
+  /// Push the current save to the cross-play cloud doc. Returns the push result,
+  /// or null if cloud is unavailable. A `stale` result means the cloud is newer
+  /// and the caller should reconcile/prompt instead of silently overwriting.
+  Future<CloudSavePushResult?> pushCrossPlaySave(
+      {bool force = false, bool clearPending = false}) async {
+    final repo = cloudSaveRepo;
+    final uid = authService.currentUser?.uid;
+    if (repo == null || uid == null) return null;
+    final res = await repo.pushCloudSave(
+      uid,
+      saveJson: jsonEncode(toJson()),
+      expectedRevision: saveRevision,
+      progressionSummary: _progressionSummary(),
+      force: force,
+      clearPending: clearPending,
+    );
+    if (res.ok) {
+      saveRevision = res.revision;
+      lastCrossPlaySyncAt = DateTime.now();
+      notifyListeners();
+    }
+    return res;
+  }
+
+  /// Manual "Force Sync Now" from the Settings cross-play card.
+  Future<CloudSavePushResult?> forceSyncNow() => pushCrossPlaySave(force: true);
+
+  /// Unified store purchase entry used by the shop UI. Routes to Stripe on web
+  /// and Google Play Billing on Android. Fulfillment is async on both (purchase
+  /// stream / pendingZCoins listener), never trusted to the client here.
+  Future<BillingResult> purchaseSku(String skuId) async {
+    final sb = storeBilling;
+    if (sb == null) {
+      return const BillingResult(false, message: 'Store unavailable.');
+    }
+    // On web, make sure we're listening for the webhook credit before paying.
+    if (kIsWeb && authService.currentUser != null) startCloudWatch();
+    return sb.purchase(skuId);
+  }
+
+  /// Whether the store can take a purchase on this platform (web = Stripe,
+  /// Android = Play Billing ready). Used to gate the shop's buy buttons.
+  bool get storeReady =>
+      kIsWeb ? (storeBilling?.canPurchase ?? false) : _iapService.storeAvailable;
+
+  /// Display price for a product id on the current platform.
+  String storePriceFor(String productId) => kIsWeb
+      ? (storeBilling?.displayPrice(productId) ?? '')
+      : _iapService.priceFor(productId);
+
+  /// Buy a non-consumable entitlement (skin/pack/cosmetic/pet/lifetime). Routes
+  /// to Stripe on web, Play Billing on Android. ZCoin packs use [purchaseSku] /
+  /// the consumable path instead.
+  Future<BillingResult> buyEntitlement(String productId) async {
+    if (kIsWeb) return purchaseSku(productId);
+    _iapService.buyNonConsumable(productId);
+    return BillingResult.launched;
+  }
+
+  /// Apply a server-granted entitlement flag (written to unlockedBundles by the
+  /// Stripe webhook) to local state — mirrors IapService fulfillment. Idempotent
+  /// per flag because the caller only passes NEWLY-added flags.
+  void _applyWebEntitlement(String flag) {
+    if (flag == 'pack_starter') { purchaseStarterPack('starter_pack'); return; }
+    if (flag == 'pack_hero') { purchaseStarterPack('hero_pack'); return; }
+    if (flag == 'pack_legend') { purchaseStarterPack('legend_pack'); return; }
+    if (flag.startsWith('skin_')) {
+      unlockPremiumSkin(flag.substring('skin_'.length));
+      return;
+    }
+    if (flag.startsWith('cosmetic_')) { unlockCosmeticByProduct(flag); return; }
+    if (flag.startsWith('pet_')) { unlockPremiumPet(flag); return; }
+    if (flag == 'lifetime_premium') { unlockLifetimePremium(); return; }
+    // 'adFree' / 'supporter' are surfaced via [hasAdFreeBundle]; no grant call.
+  }
+
+  /// Replace local state with a cloud save (after "Load Cloud" or a fresh
+  /// sign-in where the cloud copy wins).
+  Future<void> applyCloudSave(CloudSave cloud) async {
+    if (cloud.isEmpty) return;
+    try {
+      final map = jsonDecode(cloud.saveJson) as Map<String, dynamic>;
+      loadFromJson(map);
+      saveRevision = cloud.saveRevision;
+      unlockedBundles.addAll(cloud.unlockedBundles);
+      await saveToLocal();
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  /// Claim server-credited pending ZCoins into the wallet. Idempotent — no-op
+  /// when nothing is pending. Returns the amount claimed.
+  Future<int> claimPendingZCoins() async {
+    final repo = cloudSaveRepo;
+    final uid = authService.currentUser?.uid;
+    if (repo == null || uid == null) return 0;
+    final claimed = await repo.claimPendingZCoins(uid);
+    if (claimed > 0) {
+      final merged = CloudSaveRepository.mergePending(
+          wallet: zcoins, pendingZCoins: claimed);
+      zcoins = merged.wallet;
+      lastPendingZCoinsClaimed = claimed;
+      _setLastAction('✨ Purchase delivered: +$claimed ZCoins');
+      notifyListeners();
+      await saveToLocal();
+    }
+    return claimed;
+  }
+
+  /// Live-listen to the cloud doc so webhook-credited ZCoins / bundle unlocks
+  /// merge into an open session in real time (e.g. a payment completing while
+  /// the game tab is open).
+  void startCloudWatch() {
+    final repo = cloudSaveRepo;
+    final uid = authService.currentUser?.uid;
+    if (repo == null || uid == null) return;
+    _cloudWatchSub?.cancel();
+    _cloudWatchSub = repo.watchCloudSave(uid).listen((cloud) {
+      if (cloud == null) return;
+      // Grant only NEWLY-unlocked bundles (dedup via the persisted set), so a
+      // one-time entitlement is never applied twice across tabs/sessions.
+      final newFlags =
+          cloud.unlockedBundles.where((f) => !unlockedBundles.contains(f)).toList();
+      if (newFlags.isNotEmpty) {
+        unlockedBundles.addAll(newFlags);
+        for (final f in newFlags) {
+          _applyWebEntitlement(f);
+        }
+        notifyListeners();
+        unawaited(saveToLocal());
+      }
+      if (cloud.pendingZCoins > 0) unawaited(claimPendingZCoins());
+    }, onError: (_) {});
+  }
+
+  void stopCloudWatch() {
+    _cloudWatchSub?.cancel();
+    _cloudWatchSub = null;
+  }
+
+  /// After a Google sign-in that switched to a pre-existing account, decide
+  /// whether to silently use local/cloud or prompt. Returns the decision plus
+  /// the cloud save (for the Save Conflict dialog).
+  Future<({SaveConflictResolution decision, CloudSave? cloud})>
+      evaluateCloudConflict() async {
+    final repo = cloudSaveRepo;
+    final uid = authService.currentUser?.uid;
+    if (repo == null || uid == null) {
+      return (decision: SaveConflictResolution.none, cloud: null);
+    }
+    final cloud = await repo.pullCloudSave(uid);
+    final decision = CloudSaveRepository.resolveConflict(
+      local: LocalSaveMeta(saveRevision: saveRevision, updatedAtMs: _lastSaveMs),
+      cloud: cloud,
+    );
+    return (decision: decision, cloud: cloud);
   }
 
   /// Redeem a promo code against the Remote Config `promo_codes` map. Validates
@@ -8578,6 +8760,16 @@ class GameState extends ChangeNotifier {
     // Referral bootstrap + startup reconcile (also catches a Tier 0 clear that
     // happened in a session where the qualification push failed). Fire-and-forget.
     unawaited(initReferrals());
+    // Cross-play: if already signed in with Google, start watching the cloud doc
+    // (real-time webhook credits / other-device progress) and claim any pending
+    // purchase ZCoins that arrived while offline.
+    // Start on Google sign-in (cross-play) OR on web for any signed-in user
+    // (incl. anonymous) so Stripe webhook credits are claimed in real time.
+    if (authService.isGoogleSignedIn ||
+        (kIsWeb && authService.currentUser != null)) {
+      startCloudWatch();
+      unawaited(claimPendingZCoins());
+    }
     notifyListeners();
   }
 
@@ -8831,6 +9023,11 @@ class GameState extends ChangeNotifier {
   /// Null in headless/test builds. Owns all referral Firestore + anti-abuse
   /// logic; GameState only credits the local ZCoin wallet via it.
   final ReferralService? referralService;
+  /// Cross-play cloud save engine (users/{uid}/save_data/main). Null in tests.
+  final CloudSaveRepository? cloudSaveRepo;
+  /// Platform-agnostic store front (Android IAP / Web Stripe). Built in the ctor
+  /// body once [_iapService] exists; null in tests.
+  StoreBillingService? storeBilling;
   final SteamService steamService = SteamService();
   late final IapService _iapService;
   IapService get iapService => _iapService;
@@ -11197,6 +11394,8 @@ class GameState extends ChangeNotifier {
       'redeemedPromoCodes': redeemedPromoCodes.toList(),
       'welcomeBonusClaimed': welcomeBonusClaimed,
       'claimedReferralInviteeUids': claimedReferralInviteeUids.toList(),
+      'saveRevision': saveRevision,
+      'unlockedBundles': unlockedBundles.toList(),
       'speedTier': speedTier,
       'energy': energy,
       'energyRefillEpochMs': _energyRefillEpochMs,
@@ -11590,6 +11789,10 @@ class GameState extends ChangeNotifier {
       ..clear()
       ..addAll(((json['claimedReferralInviteeUids'] as List?) ?? const [])
           .cast<String>());
+    saveRevision = (json['saveRevision'] as int?) ?? saveRevision;
+    unlockedBundles
+      ..clear()
+      ..addAll(((json['unlockedBundles'] as List?) ?? const []).cast<String>());
     speedTier            = (json['speedTier']           as int?) ?? 1;
     energy               = (json['energy']              as int?) ?? kBaseEnergy;
     _energyRefillEpochMs = (json['energyRefillEpochMs'] as int?) ?? 0;
@@ -12119,7 +12322,9 @@ class GameState extends ChangeNotifier {
           now.difference(_lastCloudSyncAt!) < const Duration(minutes: 5)) return;
       _lastCloudSyncAt = now;
       final uid = authService.currentUser!.uid;
-      cloudSaveService.syncSave(uid, _currentSlot, data);
+      cloudSaveService.syncSave(uid, _currentSlot, data); // legacy per-slot store
+      // Cross-play single-source-of-truth doc (users/{uid}/save_data/main).
+      unawaited(pushCrossPlaySave());
     } catch (_) {}
   }
 

@@ -214,6 +214,8 @@ Future<void> _appMain() async {
       // telemetry work for every session.
       try {
         final auth = AuthService();
+        // Web: keep the session across browser refreshes (LOCAL persistence).
+        if (kIsWeb) unawaited(auth.ensureWebPersistence());
         if (auth.currentUser == null) unawaited(auth.signInAnonymously());
       } catch (_) {}
     } catch (e) {

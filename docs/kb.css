@@ -1,0 +1,75 @@
+/* Zeta Idle — Knowledge Base shared styles (dark-medieval, matches the landing
+   palette). Linked by every /kb page so the wiki stays consistent + lightweight. */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg:#0e0d0a; --bg-card:#1B1A17; --bg-lift:#221f1a;
+  --text:#E8E3D9; --muted:#8a8070;
+  --gold:#C9A35A; --gold-light:#ddb96e; --gold-dim:#7a6235;
+  --border:#2a2520; --border-gold:#3d3020;
+  --red:#c0392b; --blue:#2980b9; --green:#27ae60; --purple:#8e44ad;
+}
+html { scroll-behavior:smooth; }
+body {
+  font-family:'Rajdhani',sans-serif; background:var(--bg); color:var(--text);
+  line-height:1.65; overflow-x:hidden;
+}
+h1,h2,h3,h4 { font-family:'Cinzel',serif; line-height:1.25; color:var(--gold); }
+a { color:var(--gold-light); text-decoration:none; }
+a:hover { text-decoration:underline; }
+.wrap { max-width:960px; margin:0 auto; padding:0 20px; }
+
+/* Nav */
+.nav {
+  position:sticky; top:0; z-index:50; background:rgba(14,13,10,.92);
+  border-bottom:1px solid var(--border-gold); backdrop-filter:blur(6px);
+}
+.nav .wrap { display:flex; align-items:center; gap:18px; height:58px; }
+.nav .brand { font-family:'Cinzel Decorative',serif; color:var(--gold); font-size:18px; letter-spacing:1px; }
+.nav .links { display:flex; gap:16px; margin-left:auto; flex-wrap:wrap; }
+.nav .links a { color:var(--text); font-size:15px; }
+.nav .play { color:#0e0d0a!important; background:var(--gold); padding:7px 16px; border-radius:4px; font-weight:600; }
+.nav .play:hover { background:var(--gold-light); text-decoration:none; }
+
+/* Hero / headers */
+.kb-head { padding:48px 0 24px; text-align:center; border-bottom:1px solid var(--border); }
+.kb-head h1 { font-size:clamp(28px,5vw,44px); letter-spacing:2px; }
+.kb-head p { color:var(--muted); max-width:640px; margin:12px auto 0; }
+.crumbs { font-size:13px; color:var(--muted); padding:16px 0 0; }
+
+/* Sections */
+section { padding:30px 0; border-bottom:1px solid var(--border); }
+section h2 { font-size:clamp(20px,3.4vw,30px); letter-spacing:1px; margin-bottom:6px; }
+section h3 { font-size:19px; color:var(--gold-light); margin:20px 0 6px; }
+section p { margin:10px 0; }
+section ul, section ol { margin:10px 0 10px 22px; }
+section li { margin:5px 0; }
+
+/* Cards grid */
+.grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:16px; margin-top:18px; }
+.card {
+  background:var(--bg-card); border:1px solid var(--border-gold); border-radius:8px;
+  padding:18px; transition:border-color .2s, transform .2s;
+}
+.card:hover { border-color:var(--gold); transform:translateY(-2px); }
+.card h3 { margin-top:0; color:var(--gold); }
+.card .tag { display:inline-block; font-size:12px; color:var(--muted); border:1px solid var(--border); border-radius:4px; padding:2px 7px; margin-bottom:8px; }
+
+/* Tables */
+table { width:100%; border-collapse:collapse; margin:16px 0; font-size:15px; }
+th, td { text-align:left; padding:9px 12px; border-bottom:1px solid var(--border); }
+th { color:var(--gold); font-family:'Cinzel',serif; font-size:14px; letter-spacing:.5px; }
+tr:hover td { background:var(--bg-lift); }
+
+/* Rarity swatches */
+.r { font-weight:600; }
+.r-common{color:#aaa;} .r-uncommon{color:#55cc55;} .r-rare{color:#6699ff;}
+.r-epic{color:#cc44ff;} .r-legendary{color:#ff9d2e;} .r-mythic{color:#ff5566;}
+
+/* Callout */
+.note { background:var(--bg-card); border-left:3px solid var(--gold); padding:12px 16px; margin:16px 0; color:var(--muted); }
+
+/* Footer */
+.foot { padding:34px 0; text-align:center; color:var(--muted); font-size:14px; }
+.foot .links { display:flex; gap:16px; justify-content:center; flex-wrap:wrap; margin-bottom:12px; }
+.foot a { color:var(--muted); }

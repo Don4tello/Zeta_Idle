@@ -21,8 +21,15 @@ class WebPhoneFrame extends StatelessWidget {
     // Leave narrow viewports (actual phones) alone.
     if (mq.size.width <= _frameWidth + 1) return child;
 
-    return ColoredBox(
-      color: const Color(0xFF0A0908), // letterbox backdrop
+    return DecoratedBox(
+      // Dark-medieval torch-lit backdrop framing the centered portrait column.
+      decoration: const BoxDecoration(
+        gradient: RadialGradient(
+          center: Alignment(0, -0.3),
+          radius: 1.1,
+          colors: [Color(0xFF221E1A), Color(0xFF0A0908)],
+        ),
+      ),
       child: Center(
         child: Container(
           width: _frameWidth,

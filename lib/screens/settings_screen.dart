@@ -1,5 +1,5 @@
-﻿import 'dart:io' show Platform;
-import 'package:flutter/foundation.dart' show kDebugMode;
+﻿import 'package:flutter/foundation.dart'
+    show kDebugMode, kIsWeb, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -7,6 +7,7 @@ import '../core/routing/app_router.dart';
 import '../models/equipment.dart';
 import '../services/game_state.dart';
 import 'referral_screen.dart';
+import 'cross_play.dart';
 import '../widgets/battle_speed_menu.dart';
 import '../services/notification_service.dart';
 import '../services/locale_controller.dart';
@@ -130,7 +131,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ..writeln('App: Zeta Idle')
       ..writeln('Hero: ${game.hero.name} (Lv ${game.hero.level} ${game.hero.heroClass.displayName})')
       ..writeln('Prestige: ${game.prestigeLevel}')
-      ..writeln('Platform: ${Platform.operatingSystem} ${Platform.operatingSystemVersion}');
+      ..writeln('Platform: ${kIsWeb ? 'web' : defaultTargetPlatform.name}');
     final uri = Uri(
       scheme: 'mailto',
       path: 'razorintegrations@gmail.com',
@@ -236,6 +237,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       style: TextStyle(color: Color(0xFF66aaff))),
                 ),
               ),
+            const CrossPlayCard(),
             const SizedBox(height: 16),
 
             // Promo code section

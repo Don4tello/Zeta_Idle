@@ -1,4 +1,4 @@
-﻿import 'package:flutter/foundation.dart' show kDebugMode;
+﻿import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -275,7 +275,7 @@ class _PremiumSkinShowcase extends StatelessWidget {
 
     final owned    = game.premiumSkinOwned(def.id);
     final equipped = game.equippedPremiumSkinId == def.id;
-    final storePrice = game.iapService.priceFor(def.productId);
+    final storePrice = game.storePriceFor(def.productId);
     final price = storePrice.isNotEmpty ? storePrice : def.fallbackPrice;
     final accent = def.accentColor;
 
@@ -441,16 +441,18 @@ class _PremiumSkinShowcase extends StatelessWidget {
         onTap: () => game.equipPremiumSkin(def.id),
       );
     }
-    final iap = game.iapService;
-    final storeReady = iap.storeAvailable && iap.priceFor(def.productId).isNotEmpty;
+    // Web routes to Stripe (price comes from the catalog, so storeReady is just
+    // storeReady); Android requires the live Play price.
+    final storeReady = game.storeReady &&
+        (kIsWeb || game.iapService.priceFor(def.productId).isNotEmpty);
     return _PremiumButton(
       label: AppLocalizations.of(context).shopUnlockPrice(price),
       filled: true,
       color: const Color(0xFFffcc44),
       onTap: () {
         if (storeReady) {
-          // Real purchase — fulfilled asynchronously via the purchase stream.
-          iap.buyNonConsumable(def.productId);
+          // Real purchase — fulfilled async (purchase stream / webhook credit).
+          game.buyEntitlement(def.productId);
         } else if (_kCheatsEnabled) {
           // Store not configured yet (e.g. sideloaded test build): unlock now so
           // the skin can be tested. Disabled once _kCheatsEnabled is false.
@@ -584,8 +586,8 @@ class _PackCard extends StatelessWidget {
                         width: double.infinity,
                         child: ElevatedButton(
                           onPressed: () {
-                            if (pack.productId != null && game.iapService.storeAvailable) {
-                              game.iapService.buyNonConsumable(pack.productId!);
+                            if (pack.productId != null && game.storeReady) {
+                              game.buyEntitlement(pack.productId!);
                             } else if (kDebugMode) {
                               game.purchaseStarterPack(pack.id);
                             } else {
@@ -604,7 +606,7 @@ class _PackCard extends StatelessWidget {
                           ),
                           child: Builder(builder: (ctx) {
                             final storePrice = pack.productId != null
-                                ? game.iapService.priceFor(pack.productId!)
+                                ? game.storePriceFor(pack.productId!)
                                 : '';
                             return Text(storePrice.isNotEmpty ? storePrice : pack.price,
                                 style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold));
@@ -686,8 +688,19 @@ class _CrystalCard extends StatelessWidget {
         Expanded(child: Text(pkg.label,
             style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFFffcc44)))),
         ElevatedButton(
-          onPressed: () {
-            if (game.iapService.storeAvailable) {
+          onPressed: () async {
+            if (kIsWeb) {
+              // Web → Stripe Checkout (opens the hosted checkout; ZCoins are
+              // credited back via the webhook → pendingZCoins listener).
+              final res = await game.purchaseSku(pkg.productId);
+              if (!res.ok && context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                  content: Text(res.message ?? 'Could not start checkout.'),
+                  backgroundColor: const Color(0xFF442222),
+                  duration: const Duration(seconds: 2),
+                ));
+              }
+            } else if (game.iapService.storeAvailable) {
               game.iapService.buyConsumable(pkg.productId);
             } else if (kDebugMode) {
               game.grantCrystals(pkg.zcoins);
@@ -706,7 +719,9 @@ class _CrystalCard extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           ),
           child: Builder(builder: (ctx) {
-            final storePrice = game.iapService.priceFor(pkg.productId);
+            final storePrice = kIsWeb
+                ? (game.storeBilling?.displayPrice(pkg.productId) ?? '')
+                : game.iapService.priceFor(pkg.productId);
             return Text(storePrice.isNotEmpty ? storePrice : pkg.fallbackPrice,
                 style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold));
           }),
@@ -846,8 +861,8 @@ class _LifetimeCard extends StatelessWidget {
                           width: double.infinity,
                           child: ElevatedButton(
                             onPressed: () {
-                              if (game.iapService.storeAvailable) {
-                                game.iapService.buyNonConsumable(_productId);
+                              if (game.storeReady) {
+                                game.buyEntitlement(_productId);
                               } else if (kDebugMode) {
                                 game.unlockLifetimePremium();
                               } else {
@@ -1245,13 +1260,13 @@ class _CosmeticCard extends StatelessWidget {
         else if (isRM)
           // Real-money exclusive — buy via IAP (shows store price when available).
           Builder(builder: (_) {
-            final price = game.iapService.priceFor(item.productId!);
-            final ready = game.iapService.storeAvailable && price.isNotEmpty;
-            final label = ready
+            final price = game.storePriceFor(item.productId!);
+            final ready = game.storeReady && (kIsWeb || price.isNotEmpty);
+            final label = price.isNotEmpty
                 ? price
                 : (item.fallbackPrice.isNotEmpty ? item.fallbackPrice : 'REAL MONEY');
             return GestureDetector(
-              onTap: ready ? () => game.iapService.buyNonConsumable(item.productId!) : null,
+              onTap: ready ? () => game.buyEntitlement(item.productId!) : null,
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(

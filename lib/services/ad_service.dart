@@ -5,6 +5,7 @@ import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 import 'analytics_service.dart';
 import 'telemetry_service.dart';
+import 'web_ad_service.dart';
 
 class AdService {
   AdService._();
@@ -121,8 +122,26 @@ class AdService {
     required void Function() onFailed,
   }) async {
     if (!isSupported) {
-      // Windows/desktop: simulate a 3-second ad for testing. Not tracked — these
-      // aren't real impressions and would skew the funnel.
+      if (kIsWeb) {
+        // Web: real rewarded ad via H5 Games Ads. Reward is granted ONLY when an
+        // ad is actually viewed — never a free grant (this closes the earlier
+        // "watch ad → free ZCoins" behaviour the desktop stub caused on web).
+        _trackAd(placement, 'requested');
+        await WebAdService.showRewarded(
+          placement: placement,
+          onRewarded: () {
+            _trackAd(placement, 'watched');
+            onRewarded();
+          },
+          onFailed: () {
+            _trackAd(placement, 'failed', 'web_no_fill');
+            onFailed();
+          },
+        );
+        return;
+      }
+      // Windows/desktop dev: simulate a 3-second ad for testing. Not tracked —
+      // these aren't real impressions and would skew the funnel.
       await Future.delayed(const Duration(seconds: 3));
       onRewarded();
       return;

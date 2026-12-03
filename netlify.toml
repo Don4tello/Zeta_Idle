@@ -1,0 +1,10 @@
+# Netlify config for zetaidle.netlify.app (auto-deployed from this GitHub repo).
+# The site is the static landing page in docs/, with the pre-built Flutter web
+# game committed under docs/play/. Netlify just publishes docs/ — no build step
+# (it has no Flutter toolchain; the game is built locally and committed).
+#
+# Routing + headers live in docs/_redirects and docs/_headers (honored from the
+# publish dir): /play/* serves the game SPA, with a popup-friendly COOP header.
+
+[build]
+  publish = "docs"

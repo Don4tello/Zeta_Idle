@@ -3,7 +3,7 @@ description: A dark medieval idle RPG prototype.
 publish_to: 'none'
 version: 0.1.0+415
 environment:
-  sdk: '>=3.0.0 <4.0.0'
+  sdk: '>=3.3.0 <4.0.0'
   flutter: '>=3.0.0'
 dependencies:
   flutter:
@@ -33,6 +33,8 @@ dependencies:
   timezone: ^0.11.1
   firebase_remote_config: ">=6.0.0 <7.0.0"
   firebase_ai: ^4.0.0
+  # Web Stripe Checkout flow calls a Firebase Callable Function.
+  cloud_functions: ^6.0.0
   # ── Player Referral Program (Android-first) ────────────────────────────────
   # play_install_referrer   — read the Play Store install referrer (ref=<CODE>)
   # share_plus              — OS share sheet for the invite link

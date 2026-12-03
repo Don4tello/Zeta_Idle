@@ -1,0 +1,5 @@
+# Netlify routing for zetaidle.netlify.app (publish dir = docs/).
+# The landing page is multi-page static (/, /privacy-policy.html, etc.) and
+# needs no catch-all. This single rule makes the Flutter web game at /play a
+# SPA: any /play/... deep link serves the game's index.html.
+/play/*   /play/index.html   200

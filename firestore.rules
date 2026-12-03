@@ -193,6 +193,34 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // ── Cross-play cloud saves (users/{uid}) ────────────────────────────────
+    // Single source of truth for Android↔Web cross-play. The owner may read and
+    // write their own save, BUT cannot self-credit: `pendingZCoins` may only be
+    // kept equal or lowered (so the client can CLAIM it to 0, never inflate it),
+    // and `verifiedPurchases` / `unlockedBundles` are server-owned — only the
+    // Stripe webhook (Admin SDK, which bypasses these rules) may change them.
+    match /users/{uid}/save_data/{doc} {
+      allow read: if isOwner(uid);
+      allow write: if isOwner(uid)
+        && request.resource.data.get('pendingZCoins', 0)
+             <= (resource != null ? resource.data.get('pendingZCoins', 0) : 0)
+        && request.resource.data.get('verifiedPurchases', [])
+             == (resource != null ? resource.data.get('verifiedPurchases', []) : [])
+        && request.resource.data.get('unlockedBundles', [])
+             == (resource != null ? resource.data.get('unlockedBundles', []) : []);
+    }
+
+    // Stripe purchase receipts — owner-readable, written ONLY by the webhook.
+    match /users/{uid}/purchases/{purchaseId} {
+      allow read:  if isOwner(uid);
+      allow write: if false;
+    }
+
+    // Stripe event idempotency ledger — Admin SDK only, never client-visible.
+    match /processed_stripe_events/{eventId} {
+      allow read, write: if false;
+    }
+
     // ── Default deny ────────────────────────────────────────────────────────
     match /{document=**} {
       allow read, write: if false;

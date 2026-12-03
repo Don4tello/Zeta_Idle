@@ -1,5 +1,5 @@
-import 'dart:io' show Platform;
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
@@ -17,7 +17,9 @@ class AuthService {
   // We only supply serverClientId (the web client) so Firebase Auth works.
   final GoogleSignIn _googleSignIn = GoogleSignIn(
     serverClientId:
-        (!kIsWeb && Platform.isAndroid) ? _webClientId : null,
+        (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+            ? _webClientId
+            : null,
     scopes: const ['email', 'profile'],
   );
 
@@ -83,6 +85,87 @@ class AuthService {
     }
   }
 
+  // ── Cross-play Google Sign-In (Android + Web) ──────────────────────────────
+
+  /// Ensure web sessions survive a browser refresh. No-op (and safe) on native,
+  /// where persistence is always local.
+  Future<void> ensureWebPersistence() async {
+    if (!kIsWeb) return;
+    try {
+      await _auth.setPersistence(Persistence.LOCAL);
+    } catch (_) {}
+  }
+
+  /// Cross-platform Google sign-in with anonymous-account LINKING. When the
+  /// current user is anonymous we try to link the Google credential so the
+  /// existing uid (and its referral/save data) carries over. If that Google
+  /// account already has an account (`credential-already-in-use`), we switch to
+  /// it and flag [GoogleSignInResult.possibleConflict] so the caller can run
+  /// save-conflict resolution.
+  Future<GoogleSignInResult> signInWithGoogleCrossPlay() async {
+    try {
+      await ensureWebPersistence();
+      return kIsWeb ? await _webGoogleSignIn() : await _mobileGoogleSignIn();
+    } on FirebaseAuthException catch (e) {
+      return GoogleSignInResult(GoogleSignInOutcome.failed, message: e.message);
+    } catch (_) {
+      return const GoogleSignInResult(GoogleSignInOutcome.failed);
+    }
+  }
+
+  Future<GoogleSignInResult> _webGoogleSignIn() async {
+    final provider = GoogleAuthProvider()
+      ..addScope('email')
+      ..addScope('profile');
+    final current = _auth.currentUser;
+    if (current != null && current.isAnonymous) {
+      try {
+        final res = await current.linkWithPopup(provider);
+        return GoogleSignInResult(GoogleSignInOutcome.linked, user: res.user);
+      } on FirebaseAuthException catch (e) {
+        if (e.code == 'credential-already-in-use' ||
+            e.code == 'email-already-in-use') {
+          final res = await _auth.signInWithPopup(provider);
+          return GoogleSignInResult(GoogleSignInOutcome.switchedToExisting,
+              user: res.user, possibleConflict: true);
+        }
+        rethrow;
+      }
+    }
+    final res = await _auth.signInWithPopup(provider);
+    return GoogleSignInResult(GoogleSignInOutcome.switchedToExisting,
+        user: res.user, possibleConflict: true);
+  }
+
+  Future<GoogleSignInResult> _mobileGoogleSignIn() async {
+    final googleUser = await _googleSignIn.signIn();
+    if (googleUser == null) {
+      return const GoogleSignInResult(GoogleSignInOutcome.cancelled);
+    }
+    final googleAuth = await googleUser.authentication;
+    final credential = GoogleAuthProvider.credential(
+      accessToken: googleAuth.accessToken,
+      idToken: googleAuth.idToken,
+    );
+    final current = _auth.currentUser;
+    if (current != null && current.isAnonymous) {
+      try {
+        final res = await current.linkWithCredential(credential);
+        return GoogleSignInResult(GoogleSignInOutcome.linked, user: res.user);
+      } on FirebaseAuthException catch (e) {
+        if (e.code == 'credential-already-in-use') {
+          final res = await _auth.signInWithCredential(credential);
+          return GoogleSignInResult(GoogleSignInOutcome.switchedToExisting,
+              user: res.user, possibleConflict: true);
+        }
+        rethrow;
+      }
+    }
+    final res = await _auth.signInWithCredential(credential);
+    return GoogleSignInResult(GoogleSignInOutcome.switchedToExisting,
+        user: res.user, possibleConflict: true);
+  }
+
   // ── Anonymous ─────────────────────────────────────────────────────────────
 
   Future<User?> signInAnonymously() async {
@@ -116,4 +199,41 @@ class AuthService {
       return false;
     }
   }
+}
+
+/// Outcome of [AuthService.signInWithGoogleCrossPlay].
+enum GoogleSignInOutcome {
+  /// Anonymous account was linked to Google — same uid kept (data carries over).
+  linked,
+
+  /// Signed into a PRE-EXISTING Google account (the credential was already in
+  /// use). The uid changed; the caller should run save-conflict resolution.
+  switchedToExisting,
+
+  /// User dismissed the Google chooser.
+  cancelled,
+
+  /// Sign-in failed.
+  failed,
+}
+
+class GoogleSignInResult {
+  const GoogleSignInResult(
+    this.outcome, {
+    this.user,
+    this.possibleConflict = false,
+    this.message,
+  });
+
+  final GoogleSignInOutcome outcome;
+  final User? user;
+
+  /// True when we switched to a pre-existing cloud account, so local and cloud
+  /// saves may diverge and need the Save Conflict dialog.
+  final bool possibleConflict;
+  final String? message;
+
+  bool get ok =>
+      outcome == GoogleSignInOutcome.linked ||
+      outcome == GoogleSignInOutcome.switchedToExisting;
 }

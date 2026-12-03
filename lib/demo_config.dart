@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart' show appFlavor;
 
 /// True in the `--flavor dev` build (applicationId `com.zetaidle.app.dev`).
@@ -21,7 +20,11 @@ const bool kIsDevBuild = appFlavor == 'dev';
 ///  • hides real-money purchases (`in_app_purchase` has no web support anyway).
 ///
 /// Native store builds leave all of this off, so nothing changes for the app.
-const bool kDemoBuild = bool.fromEnvironment('DEMO', defaultValue: false) || kIsWeb;
+// The demo build has been RETIRED — every build, including web, is now the full
+// game (web monetizes via Stripe Checkout; see StoreBillingService). This stays
+// as a `false` constant so the demo-conditional branches across the app compile
+// and go inert; they can be deleted in a later cleanup.
+const bool kDemoBuild = false;
 
 /// Highest prestige tier a demo build may reach. 0 = full first campaign, no
 /// tier ladder. Prestige is blocked past this in a demo (with an upsell).
