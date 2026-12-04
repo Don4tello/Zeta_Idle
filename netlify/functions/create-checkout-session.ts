@@ -77,6 +77,14 @@ export const handler: Handler = async (event) => {
     };
   } catch (err) {
     console.error("create-checkout-session failed", err);
-    return { statusCode: 500, body: JSON.stringify({ error: "Could not start checkout" }) };
+    // TEMP debug: surface the reason (an error message, never a secret) so a
+    // misconfigured env var can be pinpointed without digging through logs.
+    return {
+      statusCode: 500,
+      body: JSON.stringify({
+        error: "Could not start checkout",
+        detail: (err as Error)?.message ?? String(err),
+      }),
+    };
   }
 };
