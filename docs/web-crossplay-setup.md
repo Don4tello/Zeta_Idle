@@ -14,15 +14,17 @@ console/secret/deploy steps that only you can perform.
 3. Firebase Console → **Authentication → Sign-in method → Google → Enable**.
 4. Google Cloud Console → **APIs & Services → Credentials → the Web OAuth 2.0
    Client ID**:
-   - **Authorized JavaScript origins:** add `https://play.pixelpicked.com`,
-     `https://pixelpicked.com`, `http://localhost:5000`, `http://localhost:8080`.
-   - **Authorized redirect URIs:** add `https://<project>.firebaseapp.com/__/auth/handler`
-     (Firebase auth handler) and your custom domain's equivalent.
+   - **Authorized JavaScript origins:** add `https://zetaidle.netlify.app` and
+     `http://localhost:8080` (local dev).
+   - **Authorized redirect URIs:** add
+     `https://zetaidle-20260602-01.firebaseapp.com/__/auth/handler`
+     (Firebase auth handler — usually auto-added when you enable the Google
+     provider).
 5. Put the Web OAuth client ID into `web/index.html` →
-   `<meta name="google-signin-client_id" content="…apps.googleusercontent.com">`.
+   `<meta name="google-signin-client_id" content="…apps.googleusercontent.com">`
+   (already set to this project's web client).
 6. Firebase Console → **Authentication → Settings → Authorized domains**: add
-   your hosting domain(s) (`play.pixelpicked.com`, custom domain, and for local
-   dev `localhost`).
+   `zetaidle.netlify.app` (`localhost` is authorized by default for dev).
 
 ## 2. Stripe — keys, product, webhook
 1. Get your Stripe **Secret key** (`sk_live_…` / `sk_test_…`).
@@ -38,7 +40,7 @@ console/secret/deploy steps that only you can perform.
    Checkout Session. Edit `catalog.ts` to change prices/ZCoin amounts.
 4. After the first deploy (step 5), create the webhook endpoint in Stripe
    Dashboard → **Developers → Webhooks → Add endpoint**:
-   - URL: `https://us-central1-<project>.cloudfunctions.net/stripeWebhook`
+   - URL: `https://us-central1-zetaidle-20260602-01.cloudfunctions.net/stripeWebhook`
      (the deploy prints the exact URL).
    - Events: **`checkout.session.completed`**.
    - Copy the endpoint's **Signing secret** (`whsec_…`) and run
@@ -61,14 +63,14 @@ are provided — publish `build/web`.
 ## 4. Test Stripe webhooks locally (Stripe CLI)
 ```
 # Terminal 1 — forward events to the deployed (or emulated) webhook:
-stripe listen --forward-to https://us-central1-<project>.cloudfunctions.net/stripeWebhook
+stripe listen --forward-to https://us-central1-zetaidle-20260602-01.cloudfunctions.net/stripeWebhook
 #   → prints a whsec_… ; use it for STRIPE_WEBHOOK_SECRET when testing.
 
 # Terminal 2 — fire a test event:
 stripe trigger checkout.session.completed
 ```
 For a full local loop, run `firebase emulators:start --only functions,firestore`
-and point `stripe listen --forward-to http://localhost:5001/<project>/us-central1/stripeWebhook`.
+and point `stripe listen --forward-to http://localhost:5001/zetaidle-20260602-01/us-central1/stripeWebhook`.
 
 ## 5. How fulfillment flows (reference)
 1. Web client calls the `createStripeCheckoutSession` callable → gets

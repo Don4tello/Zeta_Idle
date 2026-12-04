@@ -123,9 +123,15 @@ class AuthService {
         final res = await current.linkWithPopup(provider);
         return GoogleSignInResult(GoogleSignInOutcome.linked, user: res.user);
       } on FirebaseAuthException catch (e) {
-        if (e.code == 'credential-already-in-use' ||
-            e.code == 'email-already-in-use') {
-          final res = await _auth.signInWithPopup(provider);
+        // The Google account already has an account. Reuse the credential from
+        // the SAME popup to sign in — opening a second popup here would be
+        // blocked by the browser (it isn't a direct user gesture), which is the
+        // classic "popup works but sign-in never completes" bug.
+        final cred = e.credential;
+        if ((e.code == 'credential-already-in-use' ||
+                e.code == 'email-already-in-use') &&
+            cred != null) {
+          final res = await _auth.signInWithCredential(cred);
           return GoogleSignInResult(GoogleSignInOutcome.switchedToExisting,
               user: res.user, possibleConflict: true);
         }
