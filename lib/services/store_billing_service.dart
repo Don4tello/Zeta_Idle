@@ -1,13 +1,16 @@
-import 'package:cloud_functions/cloud_functions.dart';
+import 'dart:convert';
+
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
 import 'iap_service.dart';
 import 'store_catalog.dart';
 
 /// Outcome of a [StoreBillingService.purchase] call. On Android a successful
-/// result means the store flow was launched (fulfillment arrives async via the
-/// IAP purchase stream); on Web it means Stripe Checkout was opened (fulfillment
+/// result means the store flow launched (fulfillment arrives async via the IAP
+/// purchase stream); on Web it means Stripe Checkout was opened (fulfillment
 /// arrives async via the Firestore `pendingZCoins` listener).
 class BillingResult {
   const BillingResult(this.ok, {this.message, this.checkoutUrl});
@@ -19,23 +22,25 @@ class BillingResult {
 
 /// Platform-agnostic store front. Same [StoreCatalog] SKUs on every platform:
 ///  • Android (`!kIsWeb`): delegates to Google Play Billing via [IapService].
-///  • Web (`kIsWeb`): creates a Stripe Checkout Session through the
-///    `createStripeCheckoutSession` callable Cloud Function and opens it.
+///  • Web (`kIsWeb`): creates a Stripe Checkout Session through a **Netlify
+///    Function** (`/.netlify/functions/create-checkout-session`), authenticated
+///    with the player's Firebase ID token, and opens the returned URL.
 ///
 /// Fulfillment is never trusted to the client: Android grants come from the
-/// verified IAP purchase stream; Web grants come from the Stripe webhook writing
-/// `pendingZCoins` to the save doc, which the client then claims.
+/// verified IAP purchase stream; Web grants come from the Stripe webhook (a
+/// Netlify Function) writing `pendingZCoins` to the save doc, which the client
+/// then claims.
 class StoreBillingService {
-  StoreBillingService({
-    IapService? iap,
-    FirebaseFunctions? functions,
-  })  : _iap = iap,
-        _functions = functions;
+  StoreBillingService({IapService? iap, http.Client? httpClient})
+      : _iap = iap,
+        _http = httpClient ?? http.Client();
 
   final IapService? _iap; // present on native; null on web
-  final FirebaseFunctions? _functions;
+  final http.Client _http;
 
-  FirebaseFunctions get _fns => _functions ?? FirebaseFunctions.instance;
+  /// Path to the Netlify checkout function, relative to the current site origin.
+  static const String _checkoutPath =
+      '/.netlify/functions/create-checkout-session';
 
   bool get isWeb => kIsWeb;
 
@@ -75,48 +80,61 @@ class StoreBillingService {
     if (iap == null) {
       return const BillingResult(false, message: 'Billing unavailable.');
     }
-    // ZCoin packs are consumables; everything else is a one-time entitlement.
     if (skuId.startsWith('crystals_')) {
       await iap.buyConsumable(skuId);
     } else {
       await iap.buyNonConsumable(skuId);
     }
-    return BillingResult.launched; // fulfillment arrives via the purchase stream
+    return BillingResult.launched;
   }
 
-  // ── Web (Stripe Checkout via Callable Function) ─────────────────────────────
+  // ── Web (Stripe Checkout via Netlify Function) ──────────────────────────────
   Future<BillingResult> _purchaseWeb(
     String skuId, {
     String? successUrl,
     String? cancelUrl,
   }) async {
     try {
-      // Default the redirect targets to the CURRENT page (works at any hosting
-      // path, e.g. the /play subpath) so Stripe returns the player to the game.
+      final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+      if (token == null) {
+        return const BillingResult(false, message: 'Sign in to purchase.');
+      }
+
+      // Default the redirect targets to the CURRENT page (works at the /play
+      // subpath) so Stripe returns the player to the game.
       final here = Uri.base; // on web this is the live browser URL
       final base = '${here.origin}${here.path}';
-      final success = successUrl ?? '$base?payment=success&session_id={CHECKOUT_SESSION_ID}';
+      final success =
+          successUrl ?? '$base?payment=success&session_id={CHECKOUT_SESSION_ID}';
       final cancel = cancelUrl ?? '$base?payment=cancelled';
 
-      final callable = _fns.httpsCallable('createStripeCheckoutSession');
-      final resp = await callable.call<Map<String, dynamic>>({
-        'skuId': skuId,
-        'successUrl': success,
-        'cancelUrl': cancel,
-      });
-      final url = resp.data['checkoutUrl'] as String?;
+      final endpoint = Uri.parse('${here.origin}$_checkoutPath');
+      final resp = await _http.post(
+        endpoint,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode({
+          'skuId': skuId,
+          'successUrl': success,
+          'cancelUrl': cancel,
+        }),
+      );
+      if (resp.statusCode != 200) {
+        return BillingResult(false,
+            message: 'Could not start checkout (${resp.statusCode}).');
+      }
+      final data = jsonDecode(resp.body) as Map<String, dynamic>;
+      final url = data['checkoutUrl'] as String?;
       if (url == null || url.isEmpty) {
         return const BillingResult(false, message: 'Could not start checkout.');
       }
-      final uri = Uri.parse(url);
-      // Same-tab redirect is the most reliable for Stripe Checkout on web; the
-      // success URL returns the player to the game with ?payment=success.
-      final launched = await launchUrl(uri, webOnlyWindowName: '_self');
+      // Same-tab redirect is the most reliable for Stripe Checkout on web.
+      final launched = await launchUrl(Uri.parse(url), webOnlyWindowName: '_self');
       return launched
           ? BillingResult(true, checkoutUrl: url)
           : const BillingResult(false, message: 'Could not open checkout.');
-    } on FirebaseFunctionsException catch (e) {
-      return BillingResult(false, message: e.message ?? 'Checkout failed.');
     } catch (_) {
       return const BillingResult(false, message: 'Checkout failed.');
     }

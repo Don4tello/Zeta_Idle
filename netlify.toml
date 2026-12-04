@@ -1,10 +1,19 @@
 # Netlify config for zetaidle.netlify.app (auto-deployed from this GitHub repo).
 # The site is the static landing page in docs/, with the pre-built Flutter web
-# game committed under docs/play/. Netlify just publishes docs/ — no build step
-# (it has no Flutter toolchain; the game is built locally and committed).
+# game committed under docs/play/. Netlify publishes docs/ (no Flutter build) AND
+# bundles the TypeScript Stripe functions in netlify/functions/.
 #
-# Routing + headers live in docs/_redirects and docs/_headers (honored from the
-# publish dir): /play/* serves the game SPA, with a popup-friendly COOP header.
+# Routing + headers live in docs/_redirects and docs/_headers.
+# Function deps come from the root package.json (firebase-admin + stripe).
 
 [build]
   publish = "docs"
+
+[build.environment]
+  NODE_VERSION = "20"
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+  # Shared modules live in netlify/lib and are bundled via relative imports.
+  included_files = ["netlify/lib/**"]

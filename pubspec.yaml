@@ -33,8 +33,8 @@ dependencies:
   timezone: ^0.11.1
   firebase_remote_config: ">=6.0.0 <7.0.0"
   firebase_ai: ^4.0.0
-  # Web Stripe Checkout flow calls a Firebase Callable Function.
-  cloud_functions: ^6.0.0
+  # Web Stripe Checkout flow calls a Netlify Function over HTTP.
+  http: ^1.2.0
   # ── Player Referral Program (Android-first) ────────────────────────────────
   # play_install_referrer   — read the Play Store install referrer (ref=<CODE>)
   # share_plus              — OS share sheet for the invite link

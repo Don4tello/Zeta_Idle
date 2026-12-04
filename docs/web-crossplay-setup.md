@@ -26,75 +26,75 @@ console/secret/deploy steps that only you can perform.
 6. Firebase Console → **Authentication → Settings → Authorized domains**: add
    `zetaidle.netlify.app` (`localhost` is authorized by default for dev).
 
-## 2. Stripe — keys, product, webhook
-1. Get your Stripe **Secret key** (`sk_live_…` / `sk_test_…`).
-2. Set the Firebase secrets (used by the Functions):
-   ```
-   firebase functions:secrets:set STRIPE_SECRET_KEY
-   firebase functions:secrets:set STRIPE_WEBHOOK_SECRET
-   ```
-   (You'll get the webhook secret in step 4.)
-3. The SKU catalog is defined in code (`functions/src/catalog.ts` — the
-   server-authoritative copy, mirrored in `lib/services/store_catalog.dart`).
-   No Stripe dashboard Products are required: prices are created inline per
-   Checkout Session. Edit `catalog.ts` to change prices/ZCoin amounts.
-4. After the first deploy (step 5), create the webhook endpoint in Stripe
-   Dashboard → **Developers → Webhooks → Add endpoint**:
-   - URL: `https://us-central1-zetaidle-20260602-01.cloudfunctions.net/stripeWebhook`
-     (the deploy prints the exact URL).
-   - Events: **`checkout.session.completed`**.
-   - Copy the endpoint's **Signing secret** (`whsec_…`) and run
-     `firebase functions:secrets:set STRIPE_WEBHOOK_SECRET` with it, then
-     redeploy functions.
-5. Edit `functions/src/index.ts` → `ALLOWED_ORIGINS` so your real web domains are
-   whitelisted as Stripe success/cancel redirect targets.
+## 2. Stripe on Netlify Functions (NO Firebase Blaze needed)
+Web payments run on **Netlify Functions** (`netlify/functions/`), not Firebase
+Cloud Functions — so your Firebase project stays on the free **Spark** plan.
+Netlify bundles the TypeScript functions automatically from the root
+`package.json`; no separate deploy step.
 
-## 3. Deploy
-```
-# From the repo root (C:\ZetaIdle)
-flutter build web --release                 # outputs build/web
-cd functions && npm install && cd ..         # one-time / on dep change
-firebase deploy --only hosting,functions,firestore:rules
-```
-Hosting serves `build/web` (SPA rewrites + caching configured in `firebase.json`).
-To host elsewhere (Netlify / Cloudflare Pages), `netlify.toml` and `web/_headers`
-are provided — publish `build/web`.
+### 2a. Set Netlify environment variables
+Netlify → your site → **Site configuration → Environment variables** → add three:
+- `STRIPE_SECRET_KEY` — Stripe secret key (`sk_test_…` to start, `sk_live_…` for
+  real charges).
+- `STRIPE_WEBHOOK_SECRET` — the webhook signing secret (`whsec_…`, from step 2c).
+- `FIREBASE_SERVICE_ACCOUNT` — a Firebase **service-account key** so the webhook
+  can write Firestore with the Admin SDK. Get it: Firebase Console → Project
+  settings → **Service accounts → Generate new private key** → paste the ENTIRE
+  JSON as the value (base64 is also accepted — the function handles either).
 
-## 4. Test Stripe webhooks locally (Stripe CLI)
-```
-# Terminal 1 — forward events to the deployed (or emulated) webhook:
-stripe listen --forward-to https://us-central1-zetaidle-20260602-01.cloudfunctions.net/stripeWebhook
-#   → prints a whsec_… ; use it for STRIPE_WEBHOOK_SECRET when testing.
+### 2b. Deploy
+**Just push to GitHub.** Netlify installs the function deps (root `package.json`)
+and bundles `netlify/functions/`. Your endpoints:
+- Checkout: `https://zetaidle.netlify.app/.netlify/functions/create-checkout-session`
+- Webhook:  `https://zetaidle.netlify.app/.netlify/functions/stripe-webhook`
 
-# Terminal 2 — fire a test event:
+### 2c. Create the Stripe webhook
+Stripe Dashboard → **Developers → Webhooks → Add endpoint**:
+- **URL:** `https://zetaidle.netlify.app/.netlify/functions/stripe-webhook`
+- **Event:** `checkout.session.completed`
+- Copy the endpoint's **Signing secret** (`whsec_…`) into the
+  `STRIPE_WEBHOOK_SECRET` Netlify env var, then redeploy (Netlify → Deploys →
+  Trigger deploy, or push again).
+
+### 2d. Catalog & redirect whitelist
+- Prices / ZCoin amounts are server-authoritative in `netlify/lib/catalog.ts`
+  (mirrored in `lib/services/store_catalog.dart`). Edit `catalog.ts` to change them.
+- Allowed Stripe redirect origins are in both function files' `ALLOWED_ORIGINS`
+  (already `https://zetaidle.netlify.app`).
+
+## 3. Test
+1. On the live site → shop → buy a ZCoin pack → Stripe **test card**
+   `4242 4242 4242 4242` (any future expiry / any CVC).
+2. You return to `/play?payment=success…`; the webhook credits `pendingZCoins`,
+   which the open tab claims (celebratory toast), or claims on next load.
+
+Local webhook testing with the Stripe CLI:
+```
+stripe listen --forward-to https://zetaidle.netlify.app/.netlify/functions/stripe-webhook
 stripe trigger checkout.session.completed
 ```
-For a full local loop, run `firebase emulators:start --only functions,firestore`
-and point `stripe listen --forward-to http://localhost:5001/zetaidle-20260602-01/us-central1/stripeWebhook`.
 
-## 5. How fulfillment flows (reference)
-1. Web client calls the `createStripeCheckoutSession` callable → gets
-   `checkoutUrl` → redirects to Stripe Checkout.
-2. On payment, Stripe calls `stripeWebhook`. It verifies the signature, then in
-   one Firestore transaction: records `processed_stripe_events/{id}`
-   (idempotency), writes `users/{uid}/purchases/{session}`, and increments
-   `pendingZCoins` / `unlockedBundles` on `users/{uid}/save_data/main`.
-3. The open game tab is listening (`watchCloudSave`) → sees `pendingZCoins > 0`
-   → `claimPendingZCoins()` atomically folds it into the wallet, shows the
-   celebratory toast, and zeroes pending. If the tab was closed, the claim runs
-   on next load.
+## 4. How fulfillment flows (reference)
+1. Web client POSTs to `create-checkout-session` (Netlify Function) with the
+   player's Firebase ID token → gets `checkoutUrl` → redirects to Stripe Checkout.
+2. On payment, Stripe calls `stripe-webhook`. It verifies the signature, then in
+   one Firestore transaction (via the Admin SDK): records
+   `processed_stripe_events/{id}` (idempotency), writes
+   `users/{uid}/purchases/{session}`, and increments `pendingZCoins` /
+   `unlockedBundles` on `users/{uid}/save_data/main`.
+3. The open game tab listens (`watchCloudSave`) → sees `pendingZCoins > 0` →
+   `claimPendingZCoins()` atomically folds it into the wallet and zeroes pending.
 
-## 6. Notes / gotchas
+## 5. Notes / gotchas
 - **Security model:** Firestore rules let a player read/write their own save but
   NOT self-credit — `pendingZCoins` can only be lowered to 0 by the client, and
   `verifiedPurchases`/`unlockedBundles` are written only by the webhook (Admin
   SDK, which bypasses rules). Amounts come from the server catalog, never the
   client.
 - **Save migration:** first cloud read auto-migrates a legacy
-  `zeta_idle_saves/{uid}` save into `users/{uid}/save_data/main`, so existing
-  signed-in players keep their progress.
+  `zeta_idle_saves/{uid}` save into `users/{uid}/save_data/main`.
 - **COOP header:** Google Sign-In popups need
-  `Cross-Origin-Opener-Policy: same-origin-allow-popups` — already set in
-  `firebase.json` / `netlify.toml` / `web/_headers`.
-- **Node 22** is required for the Functions runtime (`functions/package.json`
-  `engines.node`).
+  `Cross-Origin-Opener-Policy: same-origin-allow-popups` — set in
+  `docs/_headers` / `netlify.toml`.
+- **No Blaze / no Firebase Functions:** `firebase.json` only configures Firestore
+  rules + Remote Config now; all serverless lives in `netlify/functions/`.

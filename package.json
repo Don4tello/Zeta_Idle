@@ -1,0 +1,12 @@
+{
+  "name": "zeta-idle-netlify-functions",
+  "description": "Netlify Functions for Zeta Idle web (Stripe checkout + webhook)",
+  "private": true,
+  "dependencies": {
+    "firebase-admin": "^12.6.0",
+    "stripe": "^17.4.0"
+  },
+  "devDependencies": {
+    "@netlify/functions": "^2.8.1"
+  }
+}
