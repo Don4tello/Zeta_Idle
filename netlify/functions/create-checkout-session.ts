@@ -54,7 +54,7 @@ export const handler: Handler = async (event) => {
       : `${defaultBase}/play/?payment=cancelled`;
 
     const stripe = new Stripe(process.env.STRIPE_SECRET_KEY as string);
-    const session = await stripe.checkout.sessions.create({
+    const params: Stripe.Checkout.SessionCreateParams = {
       mode: "payment",
       client_reference_id: uid,
       metadata: { uid, skuId: sku.skuId },
@@ -68,7 +68,12 @@ export const handler: Handler = async (event) => {
       }],
       success_url: successUrl,
       cancel_url: cancelUrl,
-    });
+    };
+    // Newer Stripe accounts enable "Managed Payments" by default, which requires
+    // a product tax_code on every line item. We sell simple digital goods and
+    // handle tax separately, so disable it per session to avoid that requirement.
+    (params as unknown as Record<string, unknown>).managed_payments = { enabled: false };
+    const session = await stripe.checkout.sessions.create(params);
 
     return {
       statusCode: 200,
